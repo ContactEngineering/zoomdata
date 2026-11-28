@@ -182,12 +182,12 @@ block, as in the [geometry](#geometry).
 | `unit`          | Unit of the heights, spelled as SurfaceTopography writes it     |
 | `colorbarRange` | `minimum` and `maximum` of the defined physical values          |
 | `colorbarTitle` | Axis title, e.g. `Height (µm)`                                  |
-| `colormap`      | Colour map name suggested by the writer                         |
 | `detrend`       | Detrend mode applied before writing, e.g. `height`, `curvature` |
 | `downsample`    | How coarse levels were computed: `mean` or `nearest`            |
 
 Without `unit`, the reader takes the `units` attribute of array `0`, then
-the unit of the axes.
+the unit of the axes. Without `downsample`, it takes the `type` of the
+multiscale.
 
 ### Reading over HTTP
 
