@@ -219,6 +219,22 @@ def generate_zarr_noise():
     assert os.path.getsize(fn) > 2 * 65536, os.path.getsize(fn)
 
 
+def generate_zarr_units():
+    """
+    Small Zarr pyramids in megametres and without a unit, for the units the
+    reader takes from the OME-Zarr axes
+    """
+    heights = pattern(40, 24)
+    for name, unit in [("units-mm", "Mm"), ("units-none", None)]:
+        root = os.path.join(HERE, name)
+        shutil.rmtree(root, ignore_errors=True)
+        os.makedirs(root)
+        fn = os.path.join(root, "pyramid.ozx")
+        write_zarr_pyramid(heights, fn, physical_sizes=(8.0, 4.8), unit=unit, tile_size=16)
+        max_level, levels = reference_levels(heights)
+        check_zarr(fn, max_level, levels)
+
+
 def generate_decoder_fixtures():
     """Small NetCDF files for the decoder's special and error cases"""
     root = os.path.join(HERE, "decoder")
@@ -263,5 +279,6 @@ if __name__ == "__main__":
         print(f"{name}: ok")
     generate_decoder_fixtures()
     generate_zarr_noise()
+    generate_zarr_units()
     with open(os.path.join(HERE, "GENERATOR"), "w") as f:
         f.write(f"SurfaceTopography {st_version}\n")

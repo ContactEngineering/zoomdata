@@ -43,6 +43,8 @@ const SMALL_READ_BYTES = 64;
 
 /** Metres per unit of OME-Zarr axes (UDUNITS-2 names) */
 const OME_UNITS: Record<string, number> = {
+  gigameter: 1e9,
+  megameter: 1e6,
   kilometer: 1e3,
   meter: 1,
   millimeter: 1e-3,
@@ -55,6 +57,8 @@ const OME_UNITS: Record<string, number> = {
 
 /** OME-Zarr axis units in the spelling of SurfaceTopography */
 const UNIT_NAMES: Record<string, string> = {
+  gigameter: 'Gm',
+  megameter: 'Mm',
   kilometer: 'km',
   meter: 'm',
   millimeter: 'mm',

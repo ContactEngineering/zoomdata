@@ -92,6 +92,27 @@ describe('ZarrSource', () => {
     expect(d.encoding.scaleFactor).toBeCloseTo(Maximum - Minimum, 12);
   });
 
+  it('takes the unit and pixel size from axes in megametres', async () => {
+    serve(file('units-mm'));
+    const d = await new ZarrSource('/pyramid.ozx').descriptor();
+    expect(d.unit).toBe('Mm');
+    // 40 x 24 pixels over 8 x 4.8 Mm: 0.2 Mm per pixel
+    expect(d.pixelsPerMeter!.Width).toBeCloseTo(5e-6, 15);
+    expect(d.pixelsPerMeter!.Height).toBeCloseTo(5e-6, 15);
+  });
+
+  it('reads a pyramid without a unit', async () => {
+    serve(file('units-none'));
+    const source = new ZarrSource('/pyramid.ozx');
+    const d = await source.descriptor();
+    expect(d.unit).toBeNull();
+    expect(d.pixelsPerMeter).toBeNull();
+    const geometry = new PyramidGeometry(d.size, d.tileSize, d.overlap, d.minLevel);
+    const tile = await source.readTile(geometry.maxLevel, 0, 0);
+    expect(tile.unit).toBeNull();
+    expect(tile.values.some((v) => Number.isFinite(v))).toBe(true);
+  });
+
   for (const [fixture, overlap] of [
     ['pattern-ov1', 1],
     ['pattern-ov1', 0],
