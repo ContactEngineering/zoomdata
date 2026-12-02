@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HttpError } from './http.js';
 import { PyramidGeometry } from './PyramidGeometry.js';
-import { ZarrSource } from './ZarrSource.js';
+import { normalizeFloat64, ZarrSource } from './ZarrSource.js';
 
 const FIXTURES = resolve(__dirname, '../test/fixtures');
 
@@ -265,5 +265,30 @@ describe('ZarrSource', () => {
 
   it('rejects an invalid overlap', () => {
     expect(() => new ZarrSource('/pyramid.ozx', { overlap: -1 })).toThrow('Invalid overlap');
+  });
+});
+
+describe('normalizeFloat64', () => {
+  it('keeps differences that float32 cannot hold', () => {
+    const data = Float64Array.of(1e9, 1e9 + 1, NaN, 1e9 + 4);
+    const stored = { scaleFactor: 2, addOffset: 10 };
+    const { values, encoding } = normalizeFloat64(data, stored);
+    expect(Math.min(values[0], values[1], values[3])).toBe(-0.5);
+    expect(Math.max(values[0], values[1], values[3])).toBe(0.5);
+    expect(values[2]).toBeNaN();
+    for (const i of [0, 1, 3]) {
+      const actual = encoding.addOffset + encoding.scaleFactor * values[i];
+      expect(actual).toBeCloseTo(stored.addOffset + stored.scaleFactor * data[i], 5);
+    }
+  });
+
+  it('handles constant and undefined tiles', () => {
+    const identity = { scaleFactor: 1, addOffset: 0 };
+    const flat = normalizeFloat64(Float64Array.of(1e9 + 1, 1e9 + 1), identity);
+    expect(Array.from(flat.values)).toEqual([0, 0]);
+    expect(flat.encoding).toEqual({ scaleFactor: 1, addOffset: 1e9 + 1 });
+    const empty = normalizeFloat64(Float64Array.of(NaN, NaN), identity);
+    expect(Array.from(empty.values)).toEqual([NaN, NaN]);
+    expect(empty.encoding).toEqual(identity);
   });
 });

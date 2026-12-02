@@ -153,7 +153,8 @@ Each array
 
 - has shape `(H_k, W_k)` and dimension names `(y, x)`, i.e. x varies
   fastest, as the reader holds tiles in memory;
-- is float32 (float64 is accepted), with fill value NaN for undefined
+- is float32 (float64 is accepted; the reader maps each tile to float32
+  over the range of its values), with fill value NaN for undefined
   points; chunks and shards without defined points need not be stored;
 - has square chunks of `T` x `T` pixels, the tile size, the same for all
   levels. Chunks may be grouped into shards (`sharding_indexed` codec);

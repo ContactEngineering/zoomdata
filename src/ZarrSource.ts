@@ -86,6 +86,43 @@ function optionalString(v: unknown): string | null {
 }
 
 /**
+ * Convert float64 values to float32 without losing the variation among
+ * them: float32 cannot tell 1e9 from 1e9 + 1. The values are mapped to
+ * [-0.5, 0.5] over their range, which the returned encoding undoes, so
+ * that the float32 mantissa is spent on the range of the tile.
+ *
+ * @param data - Stored values
+ * @param encoding - Encoding of the stored values
+ * @returns The mapped values, and the encoding that turns them into
+ *     physical values
+ */
+export function normalizeFloat64(
+  data: Float64Array,
+  encoding: ValueEncoding,
+): { values: Float32Array; encoding: ValueEncoding } {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of data) {
+    if (!Number.isFinite(v)) continue;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  // No defined values
+  if (min > max) return { values: Float32Array.from(data), encoding };
+  const mid = min / 2 + max / 2;
+  const span = max - min || 1;
+  const values = new Float32Array(data.length);
+  for (let i = 0; i < data.length; i++) values[i] = (data[i] - mid) / span;
+  return {
+    values,
+    encoding: {
+      scaleFactor: encoding.scaleFactor * span,
+      addOffset: encoding.addOffset + encoding.scaleFactor * mid,
+    },
+  };
+}
+
+/**
  * Least-recently used cache of byte arrays within a budget, as the byte
  * cache of zarrita's `withByteCaching`
  */
@@ -300,11 +337,15 @@ export class ZarrSource implements PyramidReader {
     const chunk = await zarr.get(array, [zarr.slice(e.y0, e.y1), zarr.slice(e.x0, e.x1)]);
     signal?.throwIfAborted();
     const data = chunk.data;
+    const { values, encoding } =
+      data instanceof Float32Array
+        ? { values: data, encoding: encodings[k] }
+        : normalizeFloat64(data, encodings[k]);
     return {
       width: e.x1 - e.x0,
       height: e.y1 - e.y0,
-      values: data instanceof Float32Array ? data : Float32Array.from(data),
-      encoding: encodings[k],
+      values,
+      encoding,
       unit: descriptor.unit,
       x: null,
       y: null,
