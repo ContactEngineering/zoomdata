@@ -130,8 +130,9 @@ interface Prefix {
  * Reads byte ranges of a file with HTTP range requests, for unzipit.
  *
  * The first request fetches the start of the file, which also tells its
- * size and ETag; later requests send `If-Match` with the ETag, so that a
- * file replaced on the server fails instead of mixing two versions. Errors
+ * size and ETag; later requests send `If-Match` with the ETag (if it is a
+ * strong one), so that a file replaced on the server fails instead of
+ * mixing two versions. Errors
  * are thrown as HttpError, without retries; the TileLoader retries.
  *
  * The start of the file and the read that reaches its end (where unzipit
@@ -190,7 +191,9 @@ class RangeReader implements Reader {
   private async fetchPrefix(): Promise<Prefix> {
     const response = await this.fetch(`bytes=0-${this.prefixBytes - 1}`, null);
     const bytes = new Uint8Array(await response.arrayBuffer());
-    const etag = response.headers.get('ETag');
+    // If-Match compares strongly, so a weak ETag never matches
+    const validator = response.headers.get('ETag');
+    const etag = validator && !validator.startsWith('W/') ? validator : null;
     if (response.status !== 206) return { bytes, length: bytes.byteLength, etag };
     // Content-Range: bytes 0-65535/123456
     const total = /\/(\d+)\s*$/.exec(response.headers.get('Content-Range') ?? '');
@@ -269,7 +272,15 @@ export class ZarrSource implements PyramidReader {
   }
 
   async descriptor(): Promise<PyramidDescriptor> {
-    return (await this.open()).descriptor;
+    try {
+      return (await this.open()).descriptor;
+    } catch (err) {
+      if (!(err instanceof HttpError && err.status === 403 && this.source.invalidate)) throw err;
+      // The URL may have expired; get a fresh one and try once more. (For
+      // tiles, the TileLoader does this.)
+      this.source.invalidate();
+      return (await this.open()).descriptor;
+    }
   }
 
   async readTile(

@@ -50,7 +50,8 @@ function serve(bytes: Uint8Array, options: ServerOptions = {}): Request[] {
       log.push(request);
       const status = options.reject?.(url);
       if (status) return new Response(null, { status, statusText: 'Rejected' });
-      if (request.ifMatch && request.ifMatch !== etag) {
+      // If-Match compares strongly: a weak ETag never matches
+      if (request.ifMatch && (request.ifMatch !== etag || etag.startsWith('W/'))) {
         return new Response(null, { status: 412, statusText: 'Precondition Failed' });
       }
       const h = new Headers();
@@ -196,6 +197,34 @@ describe('ZarrSource', () => {
     await source.descriptor();
     serve(bytes, { etag: '"v2"' });
     await expect(source.readTile(8, 0, 0)).rejects.toThrow('changed on the server');
+  });
+
+  it('does not send a weak ETag as If-Match', async () => {
+    const log = serve(file('noise-zarr'), { etag: 'W/"v1"' });
+    const source = new ZarrSource('/pyramid.ozx', { prefixBytes: 1024 });
+    await expect(source.readTile(8, 0, 0)).resolves.toMatchObject({ width: 33, height: 33 });
+    expect(log.length).toBeGreaterThan(1);
+    expect(log.every((r) => r.ifMatch === null)).toBe(true);
+  });
+
+  it('replaces a URL that expired before opening', async () => {
+    let issued = 1;
+    const urls = {
+      url: vi.fn(async () => `/pyramid.ozx?sig=${issued}`),
+      invalidate: vi.fn(() => (issued = 2)),
+    };
+    serve(file('pattern-ov1'), { reject: (url) => (url.endsWith('sig=2') ? undefined : 403) });
+    const source = new ZarrSource(urls);
+    await expect(source.descriptor()).resolves.toMatchObject({ format: 'zarr' });
+    expect(urls.invalidate).toHaveBeenCalledOnce();
+  });
+
+  it('fails on a rejected URL without an invalidator, and retries only once', async () => {
+    serve(file('pattern-ov1'), { reject: () => 403 });
+    await expect(new ZarrSource('/pyramid.ozx').descriptor()).rejects.toBeInstanceOf(HttpError);
+    const urls = { url: async () => '/pyramid.ozx', invalidate: vi.fn() };
+    await expect(new ZarrSource(urls).descriptor()).rejects.toBeInstanceOf(HttpError);
+    expect(urls.invalidate).toHaveBeenCalledOnce();
   });
 
   it('throws HTTP errors and replaces an expired URL on invalidate', async () => {

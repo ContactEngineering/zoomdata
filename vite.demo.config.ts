@@ -46,9 +46,10 @@ function serveDemoData(): Plugin {
       return;
     }
     const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
-    if (range && Number(range[1]) < size) {
-      const start = Number(range[1]);
-      const end = Math.min(range[2] ? Number(range[2]) : size - 1, size - 1);
+    const start = range ? Number(range[1]) : 0;
+    const end = Math.min(range?.[2] ? Number(range[2]) : size - 1, size - 1);
+    // An invalid range (e.g. reversed, bytes=10-5) is ignored
+    if (range && start <= end) {
       res.statusCode = 206;
       res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
       res.setHeader('Content-Length', end - start + 1);
