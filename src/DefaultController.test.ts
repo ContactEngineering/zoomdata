@@ -23,6 +23,7 @@ function fakeEngine() {
   const engine = {
     canvas,
     size: { width: 400, height: 300 },
+    config: { geometry: { width: 1000, height: 500 } },
     get view() {
       return { ...view };
     },
@@ -286,5 +287,88 @@ describe('DefaultController', () => {
     controller.dispose();
     engine.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
     expect(engine.setView).not.toHaveBeenCalled();
+  });
+
+  it('keeps the map in sight', () => {
+    // The map is 400 x 200 at the fitted scale; its edge stops at the centre
+    controller.panBy(5000, -5000);
+    expect(engine.view.x).toBeCloseTo(200, 9);
+    expect(engine.view.y).toBeCloseTo(150 - 200, 9);
+    controller.panBy(-5000, 5000);
+    expect(engine.view.x).toBeCloseTo(200 - 400, 9);
+    expect(engine.view.y).toBeCloseTo(150, 9);
+
+    // Also in the tilted view
+    engine.setView(engine.orbitView(30, 50));
+    controller.panBy(3000, 0);
+    const p = imageAt(200, 150);
+    expect(p.x).toBeGreaterThanOrEqual(-1e-6);
+    expect(p.y).toBeLessThanOrEqual(500 + 1e-6);
+
+    const free = new DefaultController(engine as unknown as ZoomEngine, { keepInView: false });
+    engine.setView(engine.fitView());
+    free.panBy(5000, 0);
+    expect(engine.view.x).toBe(5000);
+    free.dispose();
+  });
+
+  it('keeps the map in sight when two fingers turn it', () => {
+    // A corner of the map at the centre of the canvas
+    engine.setView({ k: 0.4, x: 200, y: 150 });
+    pointer('pointerdown', 1, 350, 280);
+    pointer('pointerdown', 2, 390, 280);
+    for (const angle of [15, 30, 45, 60, 75, 90].map((a) => (a * Math.PI) / 180)) {
+      pointer('pointermove', 2, 350 + 40 * Math.cos(angle), 280 + 40 * Math.sin(angle));
+      const centre = imageAt(200, 150);
+      expect(centre.x).toBeGreaterThan(-1e-6);
+      expect(centre.x).toBeLessThan(1000 + 1e-6);
+      expect(centre.y).toBeGreaterThan(-1e-6);
+      expect(centre.y).toBeLessThan(500 + 1e-6);
+    }
+    expect(engine.view.rotation).toBeGreaterThan(45);
+  });
+
+  it('does not turn or tilt the map if that is switched off', () => {
+    controller.dispose();
+    controller = new DefaultController(engine as unknown as ZoomEngine, { orbit: false });
+    const before = engine.view;
+    pointer('pointerdown', 1, 100, 100, 'mouse', { button: 2 });
+    pointer('pointermove', 1, 150, 60, 'mouse');
+    pointer('pointerup', 1, 150, 60, 'mouse', { button: 2 });
+    expect(engine.view).toEqual(before);
+    // The browser's menu stays available
+    const menu = new MouseEvent('contextmenu', { cancelable: true });
+    engine.canvas.dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(false);
+    // Shift does not change what dragging does
+    pointer('pointerdown', 1, 100, 100, 'mouse', { shiftKey: true });
+    pointer('pointermove', 1, 110, 100, 'mouse', { shiftKey: true });
+    pointer('pointerup', 1, 110, 100, 'mouse');
+    expect(engine.view).toEqual({ ...before, x: before.x + 10 });
+    // Twisting two fingers only pinches
+    pointer('pointerdown', 1, 150, 150);
+    pointer('pointerdown', 2, 250, 150);
+    pointer('pointermove', 2, 200, 250);
+    expect(engine.view.rotation).toBe(0);
+  });
+
+  it('zooms faster with a trackpad pinch, whose deltas are small', () => {
+    const wheel = (ctrlKey: boolean) => {
+      engine.setView(engine.fitView());
+      const event = new WheelEvent('wheel', { deltaY: -10, clientX: 200, clientY: 150 });
+      // happy-dom does not take it from the options
+      Object.defineProperty(event, 'ctrlKey', { value: ctrlKey });
+      engine.canvas.dispatchEvent(event);
+      return Math.log2(engine.view.k / engine.fitView().k);
+    };
+    expect(wheel(true)).toBeCloseTo(0.25, 9);
+    expect(wheel(false)).toBeCloseTo(0.025, 9);
+  });
+
+  it('does not shrink a map that fits at more than the largest scale', () => {
+    controller.dispose();
+    controller = new DefaultController(engine as unknown as ZoomEngine, { maxScale: 0.2 });
+    controller.zoomAbout(1.5, 200, 150);
+    expect(engine.view.k).toBeCloseTo(engine.fitView().k, 12);
   });
 });

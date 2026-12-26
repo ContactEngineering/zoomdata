@@ -37,9 +37,11 @@ const source = new ZarrSource({
 const viewer = new ZoomData({ source });
 ```
 
-The server must answer range requests. For cross-origin requests, it must
-allow the request headers `Range` and `If-Match` and expose the response
-headers `Content-Range` and `ETag` (on S3, in the bucket's CORS rules).
+The server must answer range requests. For cross-origin requests, it should
+expose the response headers `Content-Range` and `ETag` and allow the request
+headers `Range` and `If-Match` (on S3, in the bucket's CORS rules). Without
+`Content-Range` the reader takes one more request, for the size of the file;
+without `ETag` it does not notice that a file was replaced while in use.
 
 To serve NetCDF tiles from elsewhere, e.g. with a presigned URL per tile,
 implement the `TileSource` interface:
@@ -198,7 +200,7 @@ const viewer = new ZoomData(options: ZoomDataOptions);
 | `relief`               | `boolean` or options            | off                     | Relief shading, see below                                  |
 | `verticalExaggeration` | `number`                        | `1`                     | Height scale of the surface in the tilted view             |
 | `antialias`            | `boolean`                       | `true`                  | Smooth the turned or tilted view                           |
-| `zoomLevelIncrement`   | `number`                        | `0.1`                   | Zoom change per scroll                                     |
+| `zoomLevelIncrement`   | `number`                        | `0.25`                  | Zoom change per wheel notch                                |
 
 #### Methods
 
@@ -238,6 +240,26 @@ const controller = new DefaultController(engine, {
 });
 ```
 
+Tiles that cannot be loaded, retries included, show coarser data. The engine
+reports them, and loads them again on request:
+
+```typescript
+engine.on('error', (error) => showMessage(error));
+engine.retryFailed();
+```
+
+A picture of the view, e.g. to save it, and the length for a scale bar to
+draw on it:
+
+```typescript
+const picture = await engine.capture(); // a canvas, once all tiles are loaded
+const { width, label } = scaleBarLength(pixelsPerMeter.Width, engine.view.k);
+```
+
+When a viewer is removed from a page that shows many,
+`engine.dispose({ releaseContext: true })` frees its WebGL context at once;
+browsers allow about 16 per page.
+
 Relief shading lights the map from one direction, which shows fine
 structure that the colours alone do not resolve. Like the colour range, it
 is applied when drawing and changes instantly:
@@ -268,7 +290,8 @@ The tilt is at most 75°, measured from looking straight down. At a vertical
 exaggeration of 1, heights and lateral distances have the same scale if the
 pyramid states the unit of its heights and its pixel size. With the default
 controller, dragging with the right mouse button or with Shift turns and
-tilts the map, and twisting two fingers turns it. Tiles need an overlap of
+tilts the map, and twisting two fingers turns it; `orbit: false` switches
+this off. Tiles need an overlap of
 at least one pixel to join without steps in this view and for relief shading
 without seams.
 

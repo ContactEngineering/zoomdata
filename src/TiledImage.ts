@@ -1,3 +1,4 @@
+import { valueRange } from './PyramidDescriptor.js';
 import type { ZoomConfiguration } from './ZoomConfiguration.js';
 import { footprint, isPlain, type Camera } from './camera.js';
 import type { PixelRect, TileAddress } from './PyramidGeometry.js';
@@ -12,7 +13,7 @@ import {
   type TileTexture,
   type ViewTransform,
 } from './WebGLRenderer.js';
-import type { RenderCallback } from './types.js';
+import { TileState, type RenderCallback } from './types.js';
 
 /**
  * Manages rendering of a tiled zoomable image using WebGL.
@@ -31,11 +32,15 @@ export class TiledImage {
   private tileUnit: string | null = null;
   // Keys of the tiles the last rendered view shows or helpers asked for
   private viewTiles: Set<string> = new Set();
+  // Tiles the last rendered view is drawn from, without those of helpers
+  private drawnTiles: Tile[] = [];
   // Tiles wanted beyond the view, by owner
   private extraTiles = new Map<string, TileAddress[]>();
 
   /** Callback invoked when tiles finish loading and need re-render */
   onTilesLoaded: RenderCallback | null = null;
+  /** Callback invoked when a tile could not be loaded, after all retries */
+  onTileError: ((error: Error) => void) | null = null;
 
   /**
    * Create a new TiledImage
@@ -60,10 +65,11 @@ export class TiledImage {
       tile.clearCache();
     };
     this.loader = new TileLoader(config.reader, loaderOptions);
-    this.loader.onSettled = (request) => {
+    this.loader.onSettled = (request, error) => {
       this.tileUnit ??= request.tile.unit;
       this.tileCache.updateSize(request.key);
       this.onTilesLoaded?.();
+      if (error) this.onTileError?.(error);
     };
   }
 
@@ -146,9 +152,7 @@ export class TiledImage {
    * is the middle of the range of the values; zMin and zMax bound z.
    */
   surfaceHeight(): { scale: number; reference: number; zMin: number; zMax: number } {
-    const { colorbarRange, encoding } = this.config.descriptor;
-    const min = colorbarRange?.Minimum ?? encoding.addOffset - encoding.scaleFactor / 2;
-    const max = colorbarRange?.Maximum ?? encoding.addOffset + encoding.scaleFactor / 2;
+    const [min, max] = valueRange(this.config.descriptor);
     const reference = (min + max) / 2;
     const scale = this.pixelsPerUnit().x * this.verticalExaggeration;
     return { scale, reference, zMin: (min - reference) * scale, zMax: (max - reference) * scale };
@@ -322,6 +326,7 @@ export class TiledImage {
         this.drawFallback(address, clip);
       }
     }
+    this.drawnTiles = requests.map((r) => r.tile);
     // Tiles helpers need beyond the view load after the visible ones
     const wanted = new Set(requests.map((r) => r.key));
     let priority = Number.MAX_SAFE_INTEGER / 2;
@@ -361,6 +366,27 @@ export class TiledImage {
    */
   isLoading(): boolean {
     return !this.loader.idle;
+  }
+
+  /**
+   * Whether tiles the last rendered view is drawn from are still to load.
+   * Unlike isLoading(), this ignores the tiles of helpers and requests of
+   * earlier views that have not ended yet.
+   */
+  isViewLoading(): boolean {
+    return this.drawnTiles.some((tile) => {
+      const state = tile.getState();
+      return state === TileState.Pending || state === TileState.Loading;
+    });
+  }
+
+  /**
+   * Load tiles that failed again when they are next drawn
+   */
+  retryFailed(): void {
+    for (const tile of this.tileCache.values()) {
+      if (tile.getState() === TileState.Error) tile.setState(TileState.Pending);
+    }
   }
 
   /**
@@ -411,10 +437,12 @@ export class TiledImage {
   /**
    * Clean up resources
    */
-  dispose(): void {
+  dispose(releaseContext = false): void {
     this.loader.dispose();
     this.clearCache();
-    this.renderer?.dispose();
+    // These hold the decoded values of the last view
+    this.drawnTiles = [];
+    this.renderer?.dispose(releaseContext);
     this.renderer = null;
   }
 }

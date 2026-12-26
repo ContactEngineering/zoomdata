@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Scalebar } from './Scalebar.js';
+import { Scalebar, scaleBarLength } from './Scalebar.js';
 
 let bar: HTMLElement;
 let label: HTMLElement;
@@ -59,6 +59,16 @@ describe('Scalebar', () => {
     scalebar.update(1000); // 100 nm
     expect(label.textContent).toBe('100 nm');
     expect(width()).toBeCloseTo(100, 9);
+  });
+
+  it('labels lengths below a nanometre and above a millimetre', () => {
+    // Atomic resolution: one image pixel is 10 pm
+    expect(scaleBarLength(1e11, 2).label).toBe('500 pm');
+    expect(scaleBarLength(1e11, 1).label).toBe('1 nm');
+    // One image pixel is 1 cm, or 100 m
+    expect(scaleBarLength(100, 1).label).toBe('1 m');
+    expect(scaleBarLength(100, 2).label).toBe('500 mm');
+    expect(scaleBarLength(0.01, 0.5).label).toBe('20 km');
   });
 
   it('uses the pixel size of the map', () => {

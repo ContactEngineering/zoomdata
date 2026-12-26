@@ -28,6 +28,8 @@ export interface TileLoaderOptions {
 interface Job {
   request: TileRequest;
   controller: AbortController | null;
+  /** The tile was wanted again after its request was aborted */
+  again?: TileRequest;
 }
 
 /**
@@ -87,10 +89,15 @@ export class TileLoader {
     const wanted = new Map(requests.map((r) => [r.key, r]));
 
     for (const [key, job] of this.active) {
-      if (!wanted.has(key)) {
+      const request = wanted.get(key);
+      if (!request) {
         job.controller?.abort();
+        job.again = undefined;
+      } else if (job.controller?.signal.aborted) {
+        // The aborted request has not ended yet; the tile loads after it
+        job.again = request;
       } else {
-        job.request.priority = wanted.get(key)!.priority;
+        job.request.priority = request.priority;
       }
     }
     this.queue = this.queue.filter((job) => wanted.has(job.request.key));
@@ -138,6 +145,10 @@ export class TileLoader {
   private finish(job: Job, error: Error | null | undefined): void {
     if (this.active.get(job.request.key) === job) this.active.delete(job.request.key);
     if (error !== undefined) this.onSettled?.(job.request, error);
+    if (job.again && job.again.tile.getState() === TileState.Pending) {
+      this.queue.push({ request: job.again, controller: null });
+      this.queue.sort((a, b) => a.request.priority - b.request.priority);
+    }
     this.pump();
   }
 
@@ -170,6 +181,9 @@ export class TileLoader {
   /** Abort everything */
   dispose(): void {
     this.queue = [];
-    for (const job of this.active.values()) job.controller?.abort();
+    for (const job of this.active.values()) {
+      job.controller?.abort();
+      job.again = undefined;
+    }
   }
 }

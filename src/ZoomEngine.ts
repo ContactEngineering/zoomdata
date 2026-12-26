@@ -1,3 +1,4 @@
+import { valueRange } from './PyramidDescriptor.js';
 import { footprint, isPlain, MAX_TILT, orbit, project, unproject, type Camera } from './camera.js';
 import { Palettes } from './palettes.js';
 import type { TileAddress } from './PyramidGeometry.js';
@@ -44,6 +45,11 @@ export interface ZoomEngineEvents {
   view: (view: View) => void;
   /** After tiles finished loading */
   tiles: () => void;
+  /**
+   * After a tile could not be loaded, retries included. The map shows
+   * coarser data there; see retryFailed().
+   */
+  error: (error: Error) => void;
 }
 
 export interface ZoomEngineOptions {
@@ -82,7 +88,8 @@ export interface ZoomEngineOptions {
   antialias?: boolean;
   /**
    * Size the canvas' drawing buffer to its CSS size times the device pixel
-   * ratio, and follow changes of either (default: true)
+   * ratio, and follow changes of either (default: true). A view that fits
+   * the image is fitted to the new size; any other keeps its centre.
    */
   autoResize?: boolean;
 }
@@ -100,6 +107,9 @@ export class ZoomEngine {
   private readonly autoResize: boolean;
 
   private _view: Required<View> = { k: 1, x: 0, y: 0, rotation: 0, tilt: 0 };
+  // Whether the view shows the whole image fitted into the canvas
+  private fitted = true;
+  private disposed = false;
   private pixelRatio = 1;
   private cssWidth = 0;
   private cssHeight = 0;
@@ -121,7 +131,10 @@ export class ZoomEngine {
     render: new Set(),
     view: new Set(),
     tiles: new Set(),
+    error: new Set(),
   };
+  // Resolve when a tile has loaded or the view is complete, see capture()
+  private tileWaiters: (() => void)[] = [];
 
   /**
    * Load the pyramid descriptor and create an engine drawing to the canvas.
@@ -143,11 +156,8 @@ export class ZoomEngine {
     this.autoResize = options.autoResize ?? true;
 
     // The colour range defaults to the range of the data
-    const { encoding, colorbarRange } = config.descriptor;
-    this._colorRange = [
-      options.minValue ?? colorbarRange?.Minimum ?? encoding.addOffset,
-      options.maxValue ?? colorbarRange?.Maximum ?? encoding.addOffset + encoding.scaleFactor,
-    ];
+    const [min, max] = valueRange(config.descriptor);
+    this._colorRange = [options.minValue ?? min, options.maxValue ?? max];
 
     this.tiledImage = new TiledImage(config, options.cacheBytes, options.loader);
     this.tiledImage.initRenderer(
@@ -162,9 +172,13 @@ export class ZoomEngine {
     );
     this.setRelief(options.relief ?? false);
     this.tiledImage.onTilesLoaded = () => {
+      this.releaseWaiters();
       this.scheduleRender();
       this.onTilesLoaded?.();
       for (const listener of this.listeners.tiles) listener();
+    };
+    this.tiledImage.onTileError = (error) => {
+      for (const listener of this.listeners.error) listener(error);
     };
 
     this.measure();
@@ -206,8 +220,18 @@ export class ZoomEngine {
   }
 
   private handleResize(): void {
+    const { cssWidth, cssHeight } = this;
     this.measure();
-    this.scheduleRender();
+    const dx = (this.cssWidth - cssWidth) / 2;
+    const dy = (this.cssHeight - cssHeight) / 2;
+    if (dx === 0 && dy === 0) {
+      this.scheduleRender();
+    } else if (this.fitted) {
+      // Also a canvas that was created hidden and gets its size when shown
+      this.setView(this.fitView());
+    } else {
+      this.setView({ ...this._view, x: this._view.x + dx, y: this._view.y + dy });
+    }
   }
 
   /** Re-measure when the device pixel ratio changes (zoom, other screen) */
@@ -262,6 +286,9 @@ export class ZoomEngine {
       throw new Error(`Invalid view ${JSON.stringify(view)}`);
     }
     this._view = { k: view.k, x: view.x, y: view.y, rotation, tilt };
+    const fit = this.fitView();
+    this.fitted =
+      view.k === fit.k && view.x === fit.x && view.y === fit.y && rotation === 0 && tilt === 0;
     this.scheduleRender();
     this.onViewChange?.(this.view);
     for (const listener of this.listeners.view) listener(this.view);
@@ -529,6 +556,45 @@ export class ZoomEngine {
     return this.tiledImage.isLoading();
   }
 
+  /** Load tiles again that could not be loaded (see the `error` event) */
+  retryFailed(): void {
+    this.tiledImage.retryFailed();
+    this.scheduleRender();
+  }
+
+  /**
+   * Picture of the current view at the resolution of the drawing buffer, e.g.
+   * to save it as a file. Waits until the tiles in view are loaded; where one
+   * cannot be loaded, the picture shows coarser data, as the canvas does.
+   */
+  async capture(): Promise<HTMLCanvasElement> {
+    this.assertUsable();
+    this.render();
+    while (this.tiledImage.isViewLoading()) {
+      await new Promise<void>((resolve) => this.tileWaiters.push(resolve));
+      this.assertUsable();
+      this.render();
+    }
+    // The drawing buffer is not preserved: copy it in the task that rendered
+    const copy = document.createElement('canvas');
+    copy.width = this.canvas.width;
+    copy.height = this.canvas.height;
+    const context = copy.getContext('2d');
+    if (!context) throw new Error('Cannot create a canvas for the picture');
+    context.drawImage(this.canvas, 0, 0);
+    return copy;
+  }
+
+  private assertUsable(): void {
+    if (this.disposed) throw new Error('The engine was disposed');
+  }
+
+  private releaseWaiters(): void {
+    const waiters = this.tileWaiters;
+    this.tileWaiters = [];
+    for (const resolve of waiters) resolve();
+  }
+
   /** Tiles and bytes in the cache */
   cacheStats(): { tileCount: number; textureCount: number; bytes: number } {
     return this.tiledImage.getCacheStats();
@@ -543,7 +609,7 @@ export class ZoomEngine {
    * Render on the next animation frame
    */
   scheduleRender(): void {
-    if (this.frame !== null) return;
+    if (this.frame !== null || this.disposed) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = null;
       this.render();
@@ -557,15 +623,27 @@ export class ZoomEngine {
     const dpr = this.pixelRatio;
     const { k, x, y, rotation, tilt } = this._view;
     this.tiledImage.render(this.canvas, { k: k * dpr, tx: x * dpr, ty: y * dpr, rotation, tilt });
+    // The view may have moved to where all tiles are loaded already
+    if (!this.tiledImage.isViewLoading()) this.releaseWaiters();
     this.onRender?.();
     for (const listener of this.listeners.render) listener();
   }
 
-  dispose(): void {
+  /**
+   * Stop drawing and free all memory.
+   *
+   * Browsers limit the number of WebGL contexts on a page, and a canvas
+   * keeps its context until it is garbage collected. With `releaseContext`
+   * the context is given up at once; the canvas cannot be used again then.
+   */
+  dispose({ releaseContext = false }: { releaseContext?: boolean } = {}): void {
+    if (this.disposed) return;
+    this.disposed = true;
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.frame = null;
     this.resizeObserver?.disconnect();
     this.dprQuery?.removeEventListener('change', this.handlePixelRatioChange);
-    this.tiledImage.dispose();
+    this.tiledImage.dispose(releaseContext);
+    this.releaseWaiters();
   }
 }

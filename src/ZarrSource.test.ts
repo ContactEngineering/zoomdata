@@ -34,13 +34,15 @@ interface ServerOptions {
   ranges?: boolean;
   /** Expose Content-Range (default: true) */
   contentRange?: boolean;
+  /** State Content-Length in answers without a range (default: true) */
+  contentLength?: boolean;
   /** Status to answer a request with instead of the file */
   reject?: (url: string) => number | undefined;
 }
 
 /** Serve a file at any URL, with range requests and an ETag */
 function serve(bytes: Uint8Array, options: ServerOptions = {}): Request[] {
-  const { etag = '"v1"', ranges = true, contentRange = true } = options;
+  const { etag = '"v1"', ranges = true, contentRange = true, contentLength = true } = options;
   const log: Request[] = [];
   vi.stubGlobal(
     'fetch',
@@ -57,7 +59,10 @@ function serve(bytes: Uint8Array, options: ServerOptions = {}): Request[] {
       const h = new Headers();
       if (etag) h.set('ETag', etag);
       const m = request.range && /^bytes=(\d+)-(\d+)$/.exec(request.range);
-      if (!ranges || !m) return new Response(bytes.slice(), { status: 200, headers: h });
+      if (!ranges || !m) {
+        if (contentLength) h.set('Content-Length', String(bytes.length));
+        return new Response(bytes.slice(), { status: 200, headers: h });
+      }
       const start = Number(m[1]);
       const end = Math.min(Number(m[2]), bytes.length - 1);
       if (contentRange) h.set('Content-Range', `bytes ${start}-${end}/${bytes.length}`);
@@ -170,6 +175,35 @@ describe('ZarrSource', () => {
     expect(log.slice(1).every((r) => r.ifMatch === '"v1"')).toBe(true);
   });
 
+  it('fetches every chunk once when tiles load at the same time', async () => {
+    const bytes = file('noise-zarr');
+    const log = serve(bytes);
+    // Answers take a while, as those of a real server
+    const immediate = globalThis.fetch;
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      await new Promise((r) => setTimeout(r, 2));
+      return immediate(...args);
+    });
+    const source = new ZarrSource('/pyramid.ozx');
+    await source.descriptor();
+    const before = log.length;
+    // Six at a time, as the loader does; neighbouring tiles share chunks
+    const tiles: [number, number][] = [];
+    for (let row = 0; row < 5; row++) for (let col = 0; col < 7; col++) tiles.push([col, row]);
+    const worker = async () => {
+      for (let t = tiles.shift(); t; t = tiles.shift()) await source.readTile(8, ...t);
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    let fetched = 0;
+    for (const { range } of log.slice(before)) {
+      const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(range!)!;
+      fetched += Number(end) - Number(start) + 1;
+    }
+    const ranges = log.slice(before).map((r) => r.range);
+    expect(new Set(ranges).size).toBe(ranges.length);
+    expect(fetched).toBeLessThanOrEqual(bytes.length);
+  });
+
   it('reads tiles below the coarsest stored level as an error', async () => {
     serve(file('pattern-ov1'));
     const source = new ZarrSource('/pyramid.ozx');
@@ -183,8 +217,24 @@ describe('ZarrSource', () => {
     expect([tile.width, tile.height]).toEqual([34, 34]);
   });
 
-  it('explains a missing Content-Range header', async () => {
-    serve(file('pattern-ov1'), { contentRange: false });
+  it('reads from a server that exposes neither Content-Range nor ETag', async () => {
+    const log = serve(file('noise-zarr'), { contentRange: false, etag: null });
+    const source = new ZarrSource('/pyramid.ozx', { prefixBytes: 1024 });
+    await expect(source.readTile(8, 0, 0)).resolves.toMatchObject({ width: 33, height: 33 });
+    // One plain request, for the size of the file
+    expect(log.filter((r) => r.range === null)).toHaveLength(1);
+    expect(log.every((r) => r.ifMatch === null)).toBe(true);
+  });
+
+  it('needs no request for the size of a file shorter than the first range', async () => {
+    const log = serve(file('pattern-ov1'), { contentRange: false });
+    const source = new ZarrSource('/pyramid.ozx', { prefixBytes: 1 << 20 });
+    await expect(source.descriptor()).resolves.toMatchObject({ format: 'zarr' });
+    expect(log).toHaveLength(1);
+  });
+
+  it('explains that the size of the file is not known', async () => {
+    serve(file('pattern-ov1'), { contentRange: false, contentLength: false });
     await expect(
       new ZarrSource('/pyramid.ozx', { prefixBytes: 1024 }).descriptor(),
     ).rejects.toThrow('expose the Content-Range header');
@@ -219,6 +269,34 @@ describe('ZarrSource', () => {
     expect(urls.invalidate).toHaveBeenCalledOnce();
   });
 
+  it('keeps the current URL when an older one is rejected late', async () => {
+    // The answer to the first request arrives after the URL was replaced twice
+    let issued = 1;
+    const urls = {
+      url: vi.fn(async () => `/pyramid.ozx?sig=${issued}`),
+      invalidate: vi.fn(() => issued++),
+    };
+    serve(file('pattern-ov1'), { reject: (url) => (url.endsWith('sig=1') ? 403 : undefined) });
+    const answer = globalThis.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let first = true;
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      if (first) {
+        first = false;
+        await held;
+      }
+      return answer(...args);
+    });
+    const source = new ZarrSource(urls);
+    const opening = source.descriptor();
+    await vi.waitFor(() => expect(first).toBe(false));
+    issued = 3;
+    release();
+    await expect(opening).resolves.toMatchObject({ format: 'zarr' });
+    expect(urls.invalidate).not.toHaveBeenCalled();
+  });
+
   it('fails on a rejected URL without an invalidator, and retries only once', async () => {
     serve(file('pattern-ov1'), { reject: () => 403 });
     await expect(new ZarrSource('/pyramid.ozx').descriptor()).rejects.toBeInstanceOf(HttpError);
@@ -227,7 +305,7 @@ describe('ZarrSource', () => {
     expect(urls.invalidate).toHaveBeenCalledOnce();
   });
 
-  it('throws HTTP errors and replaces an expired URL on invalidate', async () => {
+  it('replaces an expired URL once for all requests in flight', async () => {
     // The URL source hands out the same URL until it is invalidated; the
     // server accepts only the newest signature
     let valid = 1;
@@ -242,12 +320,14 @@ describe('ZarrSource', () => {
     const source = new ZarrSource(urls, { prefixBytes: 1024 });
     await source.descriptor();
     valid = 2; // the URL expires
-    const error = await source.readTile(8, 0, 0).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(HttpError);
-    expect((error as HttpError).status).toBe(403);
-    source.invalidate();
+    const tiles = [
+      [0, 0],
+      [1, 0],
+      [2, 1],
+      [3, 2],
+    ].map(([col, row]) => source.readTile(8, col, row));
+    await expect(Promise.all(tiles)).resolves.toHaveLength(4);
     expect(urls.invalidate).toHaveBeenCalledOnce();
-    await expect(source.readTile(8, 0, 0)).resolves.toMatchObject({ width: 33, height: 33 });
   });
 
   it('opens again after a failed open', async () => {

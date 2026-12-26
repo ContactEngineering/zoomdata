@@ -27,6 +27,19 @@ export interface PyramidDescriptor {
   downsample: string | null;
 }
 
+/**
+ * Range of the physical values: the one the pyramid states, or else the
+ * range its encoding spans. Stored values are in [0, 1] in version 1 NetCDF
+ * tiles and centred on zero, in [-0.5, 0.5], in all other pyramids.
+ */
+export function valueRange(descriptor: PyramidDescriptor): [number, number] {
+  const { colorbarRange, encoding, format, formatVersion } = descriptor;
+  if (colorbarRange) return [colorbarRange.Minimum, colorbarRange.Maximum];
+  const { scaleFactor, addOffset } = encoding;
+  if (format === 'nc' && formatVersion === 1) return [addOffset, addOffset + scaleFactor];
+  return [addOffset - scaleFactor / 2, addOffset + scaleFactor / 2];
+}
+
 function fail(message: string): never {
   throw new Error(`Invalid dzdata.json: ${message}`);
 }
