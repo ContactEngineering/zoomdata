@@ -197,4 +197,6 @@ and the last 64 KiB, which holds the central directory; then every chunk
 with a range request of its own, adjacent ones merged. Requests after the
 first carry `If-Match` with the file's ETag, so a file replaced on the
 server fails instead of mixing two versions. The server must answer range
-requests and, for cross-origin requests, expose `Content-Range` and `ETag`.
+requests and, for cross-origin requests, should expose `Content-Range` and
+`ETag`. Without the former the reader asks for the size of the file with a
+plain request that it cancels; without the latter it sends no `If-Match`.

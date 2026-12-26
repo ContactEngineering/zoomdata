@@ -1,4 +1,5 @@
-import type { ZoomEngine } from './ZoomEngine.js';
+import { project, unproject } from './camera.js';
+import type { View, ZoomEngine } from './ZoomEngine.js';
 
 export interface DefaultControllerOptions {
   /** Element receiving input (default: the engine's canvas) */
@@ -11,8 +12,21 @@ export interface DefaultControllerOptions {
   keyPanFraction?: number;
   /** Smallest scale, as a fraction of the scale that fits the image (default: 0.25) */
   minFitFraction?: number;
-  /** Largest scale in CSS pixels per image pixel (default: 64) */
+  /**
+   * Largest scale in CSS pixels per image pixel (default: 64); at least the
+   * scale that fits the image
+   */
   maxScale?: number;
+  /**
+   * Let the user turn and tilt the map, by dragging with the right button or
+   * Shift, or by twisting two fingers (default: true)
+   */
+  orbit?: boolean;
+  /**
+   * Keep the centre of the canvas on the map, so that the map cannot be
+   * dragged out of sight (default: true)
+   */
+  keepInView?: boolean;
   /** Degrees the map turns or tips per CSS pixel of an orbit drag (default: 0.4) */
   orbitSpeed?: number;
   /**
@@ -63,6 +77,8 @@ export class DefaultController {
       keyPanFraction: options.keyPanFraction ?? 0.1,
       minFitFraction: options.minFitFraction ?? 0.25,
       maxScale: options.maxScale ?? 64,
+      orbit: options.orbit ?? true,
+      keepInView: options.keepInView ?? true,
       orbitSpeed: options.orbitSpeed ?? 0.4,
       twistThreshold: options.twistThreshold ?? 10,
       keyboard: options.keyboard ?? true,
@@ -75,9 +91,11 @@ export class DefaultController {
       ['pointercancel', this.handlePointerUp as EventListener],
       ['wheel', this.handleWheel as EventListener, { passive: false }],
       ['dblclick', this.handleDblClick as EventListener],
-      // The right button turns the map instead of opening a menu
-      ['contextmenu', (event: Event) => event.preventDefault()],
     ];
+    if (this.options.orbit) {
+      // The right button turns the map instead of opening a menu
+      this.listeners.push(['contextmenu', (event: Event) => event.preventDefault()]);
+    }
     if (this.options.keyboard) {
       this.listeners.push(['keydown', this.handleKeyDown as EventListener]);
       if (this.element.tabIndex < 0) this.element.tabIndex = 0;
@@ -99,7 +117,26 @@ export class DefaultController {
 
   private clampScale(k: number): number {
     const fit = this.engine.fitView().k;
-    return Math.min(this.options.maxScale, Math.max(fit * this.options.minFitFraction, k));
+    // A map of a few pixels fits at more than the largest scale
+    const max = Math.max(this.options.maxScale, fit);
+    return Math.min(max, Math.max(fit * this.options.minFitFraction, k));
+  }
+
+  /** Set a view, shifted so that the centre of the canvas shows the map */
+  private moveTo(view: Required<View>): void {
+    if (this.options.keepInView) {
+      const { width, height } = this.engine.size;
+      const { width: w, height: h } = this.engine.config.geometry;
+      const camera = { ...view, tx: view.x, ty: view.y };
+      const p = unproject(camera, width / 2, height / 2);
+      const u = Math.min(w, Math.max(0, p.u));
+      const v = Math.min(h, Math.max(0, p.v));
+      if (u !== p.u || v !== p.v) {
+        const q = project(camera, u, v);
+        view = { ...view, x: view.x + width / 2 - q.x, y: view.y + height / 2 - q.y };
+      }
+    }
+    this.engine.setView(view);
   }
 
   /** Zoom by a factor keeping the point (px, py) (CSS pixels) fixed */
@@ -107,13 +144,13 @@ export class DefaultController {
     const view = this.engine.view;
     const k = this.clampScale(view.k * factor);
     const f = k / view.k;
-    this.engine.setView({ ...view, k, x: px - f * (px - view.x), y: py - f * (py - view.y) });
+    this.moveTo({ ...view, k, x: px - f * (px - view.x), y: py - f * (py - view.y) });
   }
 
   /** Pan by (dx, dy) CSS pixels */
   panBy(dx: number, dy: number): void {
     const view = this.engine.view;
-    this.engine.setView({ ...view, x: view.x + dx, y: view.y + dy });
+    this.moveTo({ ...view, x: view.x + dx, y: view.y + dy });
   }
 
   /**
@@ -136,11 +173,14 @@ export class DefaultController {
   }
 
   private readonly handlePointerDown = (event: PointerEvent) => {
-    if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 2) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) {
+      if (event.button !== 2 || !this.options.orbit) return;
+    }
     this.element.setPointerCapture?.(event.pointerId);
     this.pointers.set(event.pointerId, this.position(event));
     // The right button, or Shift with the left, turns and tilts the map
-    this.orbiting = event.pointerType === 'mouse' && (event.button === 2 || event.shiftKey);
+    this.orbiting =
+      this.options.orbit && event.pointerType === 'mouse' && (event.button === 2 || event.shiftKey);
     // A new pointer starts a new two-finger gesture
     this.twist = 0;
     this.turning = false;
@@ -191,7 +231,7 @@ export class DefaultController {
     if (distBefore > 0) this.zoomAbout(distAfter / distBefore, midBefore.x, midBefore.y);
     this.panBy(midAfter.x - midBefore.x, midAfter.y - midBefore.y);
 
-    if (distBefore > 0 && distAfter > 0) {
+    if (this.options.orbit && distBefore > 0 && distAfter > 0) {
       // Angles grow clockwise on screen, like the rotation of the map
       const direction = (p: { x: number; y: number }) =>
         (Math.atan2(p.y - other.y, p.x - other.x) * 180) / Math.PI;
@@ -217,7 +257,10 @@ export class DefaultController {
   private readonly handleWheel = (event: WheelEvent) => {
     event.preventDefault();
     // Normalise line and page deltas to pixels
-    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+    let scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+    // Browsers report a pinch on a trackpad as a wheel with Ctrl and deltas
+    // about ten times smaller than those of scrolling
+    if (event.ctrlKey) scale *= 10;
     const notches = (event.deltaY * scale) / 100;
     const p = this.position(event);
     this.zoomAbout(this.options.wheelZoomFactor ** -notches, p.x, p.y);

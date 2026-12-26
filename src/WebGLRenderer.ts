@@ -790,8 +790,10 @@ export class WebGLRenderer {
 
   /**
    * Clean up WebGL resources
+   * @param releaseContext - Also give up the WebGL context of the canvas,
+   *   which cannot be drawn to again then
    */
-  dispose(): void {
+  dispose(releaseContext = false): void {
     this.canvas.removeEventListener('webglcontextlost', this.handleLost);
     this.canvas.removeEventListener('webglcontextrestored', this.handleRestored);
     if (this.lost) return;
@@ -806,5 +808,6 @@ export class WebGLRenderer {
     gl.deleteBuffer(this.buffer);
     gl.deleteVertexArray(this.vao);
     gl.deleteTexture(this.paletteTexture);
+    if (releaseContext) gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 }

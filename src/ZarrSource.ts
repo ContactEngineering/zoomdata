@@ -179,6 +179,8 @@ interface Prefix {
 class RangeReader implements Reader {
   private prefix: Promise<Prefix> | null = null;
   private tail: { offset: number; bytes: Uint8Array<ArrayBuffer> } | null = null;
+  // Replacement of a rejected URL that is under way
+  private renewal: { rejected: string; url: Promise<string> } | null = null;
   private readonly small = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
 
   constructor(
@@ -234,13 +236,30 @@ class RangeReader implements Reader {
     if (response.status !== 206) return { bytes, length: bytes.byteLength, etag };
     // Content-Range: bytes 0-65535/123456
     const total = /\/(\d+)\s*$/.exec(response.headers.get('Content-Range') ?? '');
-    if (!total) {
+    if (total) return { bytes, length: Number(total[1]), etag };
+    // The server does not expose the header to cross-origin requests. A
+    // response shorter than the range is the whole file.
+    if (bytes.byteLength < this.prefixBytes) return { bytes, length: bytes.byteLength, etag };
+    return { bytes, length: await this.fetchLength(), etag };
+  }
+
+  /**
+   * Size of the file from the Content-Length of a plain request, a header
+   * that is always exposed. The body is not read. (A HEAD request would do,
+   * but a presigned URL is valid for a single method.)
+   */
+  private async fetchLength(): Promise<number> {
+    const controller = new AbortController();
+    const response = await this.request({ signal: controller.signal });
+    const length = Number(response.headers.get('Content-Length') ?? NaN);
+    controller.abort();
+    if (!Number.isInteger(length)) {
       throw new Error(
         'The server did not state the size of the file; ' +
           'it must expose the Content-Range header to cross-origin requests',
       );
     }
-    return { bytes, length: Number(total[1]), etag };
+    return length;
   }
 
   private async fetchRange(offset: number, length: number, etag: string | null) {
@@ -255,12 +274,38 @@ class RangeReader implements Reader {
   private async fetch(range: string, etag: string | null): Promise<Response> {
     const headers: Record<string, string> = { Range: range };
     if (etag) headers['If-Match'] = etag;
-    const response = await fetch(await this.source.url(), { headers });
+    return this.request({ headers });
+  }
+
+  /** Request the file, with a fresh URL if the current one is rejected */
+  private async request(init: RequestInit): Promise<Response> {
+    const url = await this.source.url();
+    let response = await fetch(url, init);
+    if (response.status === 403 && this.source.invalidate) {
+      response = await fetch(await this.renew(url), init);
+    }
     if (response.status === 412) {
       throw new Error('The pyramid changed on the server; reload it');
     }
     if (!response.ok) throw new HttpError(response.status, response.statusText);
     return response;
+  }
+
+  /**
+   * Replace a rejected URL. When it expires, all requests in flight are
+   * rejected; they share one replacement instead of each discarding the
+   * fresh URL of the one before.
+   */
+  private renew(rejected: string): Promise<string> {
+    if (this.renewal?.rejected !== rejected) {
+      this.source.invalidate!();
+      const renewal = { rejected, url: this.source.url() };
+      this.renewal = renewal;
+      renewal.url.catch(() => {
+        if (this.renewal === renewal) this.renewal = null;
+      });
+    }
+    return this.renewal.url;
   }
 }
 
@@ -284,8 +329,9 @@ interface Pyramid {
  * zoomdata attributes in the root group. Tiles are the chunks of these
  * arrays, extended by `overlap` pixels from their neighbours.
  *
- * The server must answer range requests and expose the `Content-Range`
- * header to cross-origin requests (and `ETag`, to detect a changed file).
+ * The server must answer range requests. For cross-origin requests it
+ * should expose the headers `Content-Range`, which saves a request for the
+ * size of the file, and `ETag`, to detect a changed file.
  */
 export class ZarrSource implements PyramidReader {
   private readonly source: UrlSource;
@@ -309,15 +355,7 @@ export class ZarrSource implements PyramidReader {
   }
 
   async descriptor(): Promise<PyramidDescriptor> {
-    try {
-      return (await this.open()).descriptor;
-    } catch (err) {
-      if (!(err instanceof HttpError && err.status === 403 && this.source.invalidate)) throw err;
-      // The URL may have expired; get a fresh one and try once more. (For
-      // tiles, the TileLoader does this.)
-      this.source.invalidate();
-      return (await this.open()).descriptor;
-    }
+    return (await this.open()).descriptor;
   }
 
   async readTile(
@@ -350,10 +388,6 @@ export class ZarrSource implements PyramidReader {
       x: null,
       y: null,
     };
-  }
-
-  invalidate(): void {
-    this.source.invalidate?.();
   }
 
   private open(): Promise<Pyramid> {

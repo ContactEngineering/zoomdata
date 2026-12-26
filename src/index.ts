@@ -17,7 +17,7 @@ export { CrossSections, sampleProfile } from './CrossSections.js';
 export type { CrossSectionsOptions, Profile } from './CrossSections.js';
 export { LineScanRenderer } from './LineScanRenderer.js';
 export type { LineScanData } from './LineScanRenderer.js';
-export { Scalebar } from './Scalebar.js';
+export { Scalebar, scaleBarLength } from './Scalebar.js';
 export type { DefaultControllerOptions } from './DefaultController.js';
 
 // Supporting classes (for advanced usage)

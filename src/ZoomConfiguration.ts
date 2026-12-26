@@ -101,10 +101,10 @@ export class ZoomConfiguration {
     return this._colorbarTitle ? this._colorbarTitle : 'Height';
   }
 
-  /* Get the pixels per meter value */
-  get pixelsPerMeter(): ImageSize {
+  /** Get the pixels per metre, or null if the pyramid does not state the pixel size */
+  get pixelsPerMeter(): ImageSize | null {
     this.assertLoaded();
-    return this._pixelsPerMeter!;
+    return this._pixelsPerMeter;
   }
 
   /**

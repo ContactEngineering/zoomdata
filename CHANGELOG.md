@@ -23,6 +23,21 @@ v0.2.0 (not yet released)
   presigned URL covers the whole pyramid instead of one URL per tile
 - ENH: A URL ending in `.ozx` is opened as a zipped OME-Zarr pyramid; expiring URLs are replaced
   when storage rejects them
+- ENH: Pyramids can be read from storage that does not expose the size or the ETag of a file to
+  other origins, as S3 buckets do by default
+- ENH: Failed tiles are reported to the application, which can load them again
+- ENH: Pictures of the current view, taken once all of its tiles are loaded
+- ENH: Turning and tilting the map can be switched off
+- ENH: The map can no longer be dragged out of sight
+- ENH: A viewer can free its WebGL context at once, for pages that show many maps in turn
+- API: The pixel size of a map is typed as null where the pyramid does not state it
+- BUG: A map created in a hidden part of the page kept the wrong size when shown; the view now
+  follows the size of the canvas
+- BUG: Parts of a map stayed blurred if they left the view and came back while loading
+- BUG: Each request in flight fetched a new URL when a link expired; they now share one
+- BUG: The scale bar showed 0 or 1 nm for lengths below a nanometre
+- BUG: Zooming by pinching on a trackpad was very slow
+- BUG: Maps of a few pixels jumped to a smaller scale at the first zoom
 - BUILD: Depends on zarrita to read Zarr pyramids; runtime dependencies are not bundled into the
   library
 

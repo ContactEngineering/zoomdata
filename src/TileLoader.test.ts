@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Tile } from './Tile.js';
+import { decodeTile } from './TileDecoder.js';
 import { TileLoader, type TileRequest } from './TileLoader.js';
 import type { TileSource } from './TileSource.js';
 import { TileState } from './types.js';
@@ -233,5 +234,44 @@ describe('TileLoader', () => {
     loader.update([r]);
     await flush();
     expect(r.tile.getState()).toBe(TileState.Error);
+  });
+
+  it('loads a tile that is wanted again before its aborted request ended', async () => {
+    // A reader that, as ZarrSource, does not cut requests short
+    const reads: (() => void)[] = [];
+    const reader = {
+      descriptor: () => Promise.reject(new Error('unused')),
+      readTile: async (_l: number, _c: number, _r: number, signal?: AbortSignal) => {
+        await new Promise<void>((resolve) => reads.push(resolve));
+        signal?.throwIfAborted();
+        return decodeTile(TILE);
+      },
+    };
+    const loader = new TileLoader(reader);
+    const idle = vi.fn();
+    loader.onIdle = idle;
+    const a = req(8, 0, 0);
+    loader.update([a]);
+    loader.update([]); // leaves the view
+    loader.update([a]); // and comes back
+    reads[0]();
+    await flush();
+    expect(reads).toHaveLength(2);
+    expect(idle).not.toHaveBeenCalled();
+    reads[1]();
+    await flush();
+    expect(a.tile.isReady()).toBe(true);
+    expect(idle).toHaveBeenCalledOnce();
+
+    // Not if it left the view again
+    const b2 = req(8, 1, 0);
+    loader.update([b2]);
+    loader.update([]);
+    loader.update([b2]);
+    loader.update([]);
+    reads[2]();
+    await flush();
+    expect(reads).toHaveLength(3);
+    expect(loader.idle).toBe(true);
   });
 });

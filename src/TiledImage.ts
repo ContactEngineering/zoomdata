@@ -12,7 +12,7 @@ import {
   type TileTexture,
   type ViewTransform,
 } from './WebGLRenderer.js';
-import type { RenderCallback } from './types.js';
+import { TileState, type RenderCallback } from './types.js';
 
 /**
  * Manages rendering of a tiled zoomable image using WebGL.
@@ -36,6 +36,10 @@ export class TiledImage {
 
   /** Callback invoked when tiles finish loading and need re-render */
   onTilesLoaded: RenderCallback | null = null;
+  /** Callback invoked when a tile could not be loaded, after all retries */
+  onTileError: ((error: Error) => void) | null = null;
+  /** Callback invoked when no tiles are queued or loading any more */
+  onIdle: RenderCallback | null = null;
 
   /**
    * Create a new TiledImage
@@ -60,10 +64,12 @@ export class TiledImage {
       tile.clearCache();
     };
     this.loader = new TileLoader(config.reader, loaderOptions);
-    this.loader.onSettled = (request) => {
+    this.loader.onIdle = () => this.onIdle?.();
+    this.loader.onSettled = (request, error) => {
       this.tileUnit ??= request.tile.unit;
       this.tileCache.updateSize(request.key);
       this.onTilesLoaded?.();
+      if (error) this.onTileError?.(error);
     };
   }
 
@@ -364,6 +370,15 @@ export class TiledImage {
   }
 
   /**
+   * Load tiles that failed again when they are next drawn
+   */
+  retryFailed(): void {
+    for (const tile of this.tileCache.values()) {
+      if (tile.getState() === TileState.Error) tile.setState(TileState.Pending);
+    }
+  }
+
+  /**
    * Clear the tile cache
    */
   clearCache(): void {
@@ -411,10 +426,10 @@ export class TiledImage {
   /**
    * Clean up resources
    */
-  dispose(): void {
+  dispose(releaseContext = false): void {
     this.loader.dispose();
     this.clearCache();
-    this.renderer?.dispose();
+    this.renderer?.dispose(releaseContext);
     this.renderer = null;
   }
 }
