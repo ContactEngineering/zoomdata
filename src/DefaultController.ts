@@ -242,7 +242,7 @@ export class DefaultController {
       if (Math.abs(this.twist) >= this.options.twistThreshold) this.turning = true;
       if (this.turning) {
         const view = this.engine.view;
-        this.engine.setView(this.engine.orbitView(view.rotation + turn, view.tilt, midAfter));
+        this.moveTo(this.engine.orbitView(view.rotation + turn, view.tilt, midAfter));
       }
     }
   };

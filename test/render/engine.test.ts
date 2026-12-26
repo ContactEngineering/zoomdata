@@ -99,6 +99,30 @@ describe('capture', () => {
     expect(result.mismatches, formatComparison(result)).toBe(0);
   });
 
+  it('does not wait for tiles that are not in view', async () => {
+    const { engine, blockTiles } = await driver();
+    const release = blockTiles(/dzdata_files\/8\/0_0/);
+    engine.tiles.setExtraTiles('test', [{ level: 8, col: 0, row: 0 }]);
+    // The lower right corner of the image
+    engine.setView({ k: 4, x: -400, y: -240 });
+    await engine.capture();
+    expect(engine.isLoading()).toBe(true);
+    release();
+  });
+
+  it('finishes when the view moves to where all tiles are loaded', async () => {
+    const { engine, blockTiles } = await driver();
+    engine.setView({ k: 4, x: -400, y: -240 });
+    await engine.capture();
+    const release = blockTiles(/dzdata_files\/8\/0_0/);
+    engine.setView({ k: 4, x: 0, y: 0 });
+    const picture = engine.capture();
+    await frame();
+    engine.setView({ k: 4, x: -400, y: -240 });
+    await picture;
+    release();
+  });
+
   it('fails if the engine is disposed meanwhile', async () => {
     const { engine, blockTiles } = await driver();
     const release = blockTiles(/dzdata_files\/8\//);

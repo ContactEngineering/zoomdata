@@ -54,8 +54,6 @@ export class TileLoader {
 
   /** Called when a tile finished loading (error is null) or failed */
   onSettled: ((request: TileRequest, error: Error | null) => void) | null = null;
-  /** Called when the last request finished, failed or was cancelled */
-  onIdle: (() => void) | null = null;
 
   /**
    * @param source - Reader of the pyramid, or a TileSource of NetCDF tiles
@@ -152,7 +150,6 @@ export class TileLoader {
       this.queue.sort((a, b) => a.request.priority - b.request.priority);
     }
     this.pump();
-    if (this.idle) this.onIdle?.();
   }
 
   private async readWithRetry(request: TileRequest, signal: AbortSignal): Promise<DecodedTile> {

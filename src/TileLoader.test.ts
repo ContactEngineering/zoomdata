@@ -248,8 +248,6 @@ describe('TileLoader', () => {
       },
     };
     const loader = new TileLoader(reader);
-    const idle = vi.fn();
-    loader.onIdle = idle;
     const a = req(8, 0, 0);
     loader.update([a]);
     loader.update([]); // leaves the view
@@ -257,11 +255,11 @@ describe('TileLoader', () => {
     reads[0]();
     await flush();
     expect(reads).toHaveLength(2);
-    expect(idle).not.toHaveBeenCalled();
+    expect(loader.idle).toBe(false);
     reads[1]();
     await flush();
     expect(a.tile.isReady()).toBe(true);
-    expect(idle).toHaveBeenCalledOnce();
+    expect(loader.idle).toBe(true);
 
     // Not if it left the view again
     const b2 = req(8, 1, 0);

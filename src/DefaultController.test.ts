@@ -312,6 +312,22 @@ describe('DefaultController', () => {
     free.dispose();
   });
 
+  it('keeps the map in sight when two fingers turn it', () => {
+    // A corner of the map at the centre of the canvas
+    engine.setView({ k: 0.4, x: 200, y: 150 });
+    pointer('pointerdown', 1, 350, 280);
+    pointer('pointerdown', 2, 390, 280);
+    for (const angle of [15, 30, 45, 60, 75, 90].map((a) => (a * Math.PI) / 180)) {
+      pointer('pointermove', 2, 350 + 40 * Math.cos(angle), 280 + 40 * Math.sin(angle));
+      const centre = imageAt(200, 150);
+      expect(centre.x).toBeGreaterThan(-1e-6);
+      expect(centre.x).toBeLessThan(1000 + 1e-6);
+      expect(centre.y).toBeGreaterThan(-1e-6);
+      expect(centre.y).toBeLessThan(500 + 1e-6);
+    }
+    expect(engine.view.rotation).toBeGreaterThan(45);
+  });
+
   it('does not turn or tilt the map if that is switched off', () => {
     controller.dispose();
     controller = new DefaultController(engine as unknown as ZoomEngine, { orbit: false });

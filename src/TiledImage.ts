@@ -31,6 +31,8 @@ export class TiledImage {
   private tileUnit: string | null = null;
   // Keys of the tiles the last rendered view shows or helpers asked for
   private viewTiles: Set<string> = new Set();
+  // Tiles the last rendered view is drawn from, without those of helpers
+  private drawnTiles: Tile[] = [];
   // Tiles wanted beyond the view, by owner
   private extraTiles = new Map<string, TileAddress[]>();
 
@@ -38,8 +40,6 @@ export class TiledImage {
   onTilesLoaded: RenderCallback | null = null;
   /** Callback invoked when a tile could not be loaded, after all retries */
   onTileError: ((error: Error) => void) | null = null;
-  /** Callback invoked when no tiles are queued or loading any more */
-  onIdle: RenderCallback | null = null;
 
   /**
    * Create a new TiledImage
@@ -64,7 +64,6 @@ export class TiledImage {
       tile.clearCache();
     };
     this.loader = new TileLoader(config.reader, loaderOptions);
-    this.loader.onIdle = () => this.onIdle?.();
     this.loader.onSettled = (request, error) => {
       this.tileUnit ??= request.tile.unit;
       this.tileCache.updateSize(request.key);
@@ -328,6 +327,7 @@ export class TiledImage {
         this.drawFallback(address, clip);
       }
     }
+    this.drawnTiles = requests.map((r) => r.tile);
     // Tiles helpers need beyond the view load after the visible ones
     const wanted = new Set(requests.map((r) => r.key));
     let priority = Number.MAX_SAFE_INTEGER / 2;
@@ -367,6 +367,18 @@ export class TiledImage {
    */
   isLoading(): boolean {
     return !this.loader.idle;
+  }
+
+  /**
+   * Whether tiles the last rendered view is drawn from are still to load.
+   * Unlike isLoading(), this ignores the tiles of helpers and requests of
+   * earlier views that have not ended yet.
+   */
+  isViewLoading(): boolean {
+    return this.drawnTiles.some((tile) => {
+      const state = tile.getState();
+      return state === TileState.Pending || state === TileState.Loading;
+    });
   }
 
   /**

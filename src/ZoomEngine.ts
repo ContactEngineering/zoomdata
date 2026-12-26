@@ -132,8 +132,8 @@ export class ZoomEngine {
     tiles: new Set(),
     error: new Set(),
   };
-  // Resolve once no tiles are loading, see capture()
-  private idleWaiters: (() => void)[] = [];
+  // Resolve when a tile has loaded or the view is complete, see capture()
+  private tileWaiters: (() => void)[] = [];
 
   /**
    * Load the pyramid descriptor and create an engine drawing to the canvas.
@@ -174,6 +174,7 @@ export class ZoomEngine {
     );
     this.setRelief(options.relief ?? false);
     this.tiledImage.onTilesLoaded = () => {
+      this.releaseWaiters();
       this.scheduleRender();
       this.onTilesLoaded?.();
       for (const listener of this.listeners.tiles) listener();
@@ -181,7 +182,6 @@ export class ZoomEngine {
     this.tiledImage.onTileError = (error) => {
       for (const listener of this.listeners.error) listener(error);
     };
-    this.tiledImage.onIdle = () => this.releaseWaiters();
 
     this.measure();
     if (this.autoResize && typeof ResizeObserver !== 'undefined') {
@@ -572,8 +572,8 @@ export class ZoomEngine {
   async capture(): Promise<HTMLCanvasElement> {
     this.assertUsable();
     this.render();
-    while (this.isLoading()) {
-      await new Promise<void>((resolve) => this.idleWaiters.push(resolve));
+    while (this.tiledImage.isViewLoading()) {
+      await new Promise<void>((resolve) => this.tileWaiters.push(resolve));
       this.assertUsable();
       this.render();
     }
@@ -592,8 +592,8 @@ export class ZoomEngine {
   }
 
   private releaseWaiters(): void {
-    const waiters = this.idleWaiters;
-    this.idleWaiters = [];
+    const waiters = this.tileWaiters;
+    this.tileWaiters = [];
     for (const resolve of waiters) resolve();
   }
 
@@ -625,6 +625,8 @@ export class ZoomEngine {
     const dpr = this.pixelRatio;
     const { k, x, y, rotation, tilt } = this._view;
     this.tiledImage.render(this.canvas, { k: k * dpr, tx: x * dpr, ty: y * dpr, rotation, tilt });
+    // The view may have moved to where all tiles are loaded already
+    if (!this.tiledImage.isViewLoading()) this.releaseWaiters();
     this.onRender?.();
     for (const listener of this.listeners.render) listener();
   }
