@@ -123,6 +123,25 @@ describe('capture', () => {
     release();
   });
 
+  it('does not wait for the base level if the view is complete', async () => {
+    const { engine, blockTiles } = await driver();
+    engine.setView({ k: 1, x: 5, y: 3 });
+    await engine.capture();
+    // The base level is requested again, and does not arrive
+    const release = blockTiles(/dzdata_files\/[0-7]\//);
+    engine.tiles.clearCache();
+    await engine.capture();
+    release();
+  });
+
+  it('fails if the WebGL context is lost', async () => {
+    const { engine, canvas } = await driver();
+    const lost = new Promise((r) => canvas.addEventListener('webglcontextlost', r, { once: true }));
+    canvas.getContext('webgl2')!.getExtension('WEBGL_lose_context')!.loseContext();
+    await lost;
+    await expect(engine.capture()).rejects.toThrow('context was lost');
+  });
+
   it('fails if the engine is disposed meanwhile', async () => {
     const { engine, blockTiles } = await driver();
     const release = blockTiles(/dzdata_files\/8\//);

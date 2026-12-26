@@ -341,9 +341,12 @@ class RangeReader implements Reader {
       };
       const renewal = { rejected, url: replace() };
       this.renewal = renewal;
-      renewal.url.catch(() => {
+      // Shared only while under way: later rejections ask the source again,
+      // which may have replaced the URL more than once since
+      const done = () => {
         if (this.renewal === renewal) this.renewal = null;
-      });
+      };
+      renewal.url.then(done, done);
     }
     return this.renewal.url;
   }

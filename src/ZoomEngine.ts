@@ -566,6 +566,7 @@ export class ZoomEngine {
    * Picture of the current view at the resolution of the drawing buffer, e.g.
    * to save it as a file. Waits until the tiles in view are loaded; where one
    * cannot be loaded, the picture shows coarser data, as the canvas does.
+   * Fails if the WebGL context is lost, as the picture would be empty.
    */
   async capture(): Promise<HTMLCanvasElement> {
     this.assertUsable();
@@ -575,6 +576,7 @@ export class ZoomEngine {
       this.assertUsable();
       this.render();
     }
+    if (this.tiledImage.isContextLost()) throw new Error('The WebGL context was lost');
     // The drawing buffer is not preserved: copy it in the task that rendered
     const copy = document.createElement('canvas');
     copy.width = this.canvas.width;
