@@ -269,6 +269,34 @@ describe('ZarrSource', () => {
     expect(urls.invalidate).toHaveBeenCalledOnce();
   });
 
+  it('keeps the current URL when an older one is rejected late', async () => {
+    // The answer to the first request arrives after the URL was replaced twice
+    let issued = 1;
+    const urls = {
+      url: vi.fn(async () => `/pyramid.ozx?sig=${issued}`),
+      invalidate: vi.fn(() => issued++),
+    };
+    serve(file('pattern-ov1'), { reject: (url) => (url.endsWith('sig=1') ? 403 : undefined) });
+    const answer = globalThis.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let first = true;
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      if (first) {
+        first = false;
+        await held;
+      }
+      return answer(...args);
+    });
+    const source = new ZarrSource(urls);
+    const opening = source.descriptor();
+    await vi.waitFor(() => expect(first).toBe(false));
+    issued = 3;
+    release();
+    await expect(opening).resolves.toMatchObject({ format: 'zarr' });
+    expect(urls.invalidate).not.toHaveBeenCalled();
+  });
+
   it('fails on a rejected URL without an invalidator, and retries only once', async () => {
     serve(file('pattern-ov1'), { reject: () => 403 });
     await expect(new ZarrSource('/pyramid.ozx').descriptor()).rejects.toBeInstanceOf(HttpError);

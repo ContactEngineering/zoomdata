@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDescriptor } from './PyramidDescriptor.js';
+import { parseDescriptor, valueRange } from './PyramidDescriptor.js';
 import type { DZIMetadata } from './types.js';
 
 const BASE = {
@@ -53,5 +53,13 @@ describe('parseDescriptor', () => {
     expect(parse({ ...BASE, Overlap: undefined }).overlap).toBe(0);
     expect(parse({ ...BASE, Overlap: 3 }).overlap).toBe(3);
     expect(() => parse({ ...BASE, Overlap: -1 })).toThrow('Overlap');
+  });
+
+  it('takes the range of the values from the encoding if none is stated', () => {
+    // Version 1 stores values in [0, 1], version 2 in [-0.5, 0.5]
+    expect(valueRange(parse({ ...BASE, ColorbarRange: undefined }))).toEqual([0, 1]);
+    const v2 = { ...BASE, FormatVersion: 2, Encoding: { ScaleFactor: 8, AddOffset: 2 } };
+    expect(valueRange(parse({ ...v2, ColorbarRange: undefined }))).toEqual([-2, 6]);
+    expect(valueRange(parse({ ...v2, ColorbarRange: { Minimum: 1, Maximum: 3 } }))).toEqual([1, 3]);
   });
 });

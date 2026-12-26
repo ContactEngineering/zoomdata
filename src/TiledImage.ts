@@ -1,3 +1,4 @@
+import { valueRange } from './PyramidDescriptor.js';
 import type { ZoomConfiguration } from './ZoomConfiguration.js';
 import { footprint, isPlain, type Camera } from './camera.js';
 import type { PixelRect, TileAddress } from './PyramidGeometry.js';
@@ -151,9 +152,7 @@ export class TiledImage {
    * is the middle of the range of the values; zMin and zMax bound z.
    */
   surfaceHeight(): { scale: number; reference: number; zMin: number; zMax: number } {
-    const { colorbarRange, encoding } = this.config.descriptor;
-    const min = colorbarRange?.Minimum ?? encoding.addOffset - encoding.scaleFactor / 2;
-    const max = colorbarRange?.Maximum ?? encoding.addOffset + encoding.scaleFactor / 2;
+    const [min, max] = valueRange(this.config.descriptor);
     const reference = (min + max) / 2;
     const scale = this.pixelsPerUnit().x * this.verticalExaggeration;
     return { scale, reference, zMin: (min - reference) * scale, zMax: (max - reference) * scale };
@@ -441,6 +440,8 @@ export class TiledImage {
   dispose(releaseContext = false): void {
     this.loader.dispose();
     this.clearCache();
+    // These hold the decoded values of the last view
+    this.drawnTiles = [];
     this.renderer?.dispose(releaseContext);
     this.renderer = null;
   }

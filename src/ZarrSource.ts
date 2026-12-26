@@ -331,8 +331,15 @@ class RangeReader implements Reader {
    */
   private renew(rejected: string): Promise<string> {
     if (this.renewal?.rejected !== rejected) {
-      this.source.invalidate!();
-      const renewal = { rejected, url: this.source.url() };
+      const replace = async () => {
+        // A late rejection of a URL that was replaced since: the current
+        // one may well be valid
+        const current = await this.source.url();
+        if (current !== rejected) return current;
+        this.source.invalidate!();
+        return this.source.url();
+      };
+      const renewal = { rejected, url: replace() };
       this.renewal = renewal;
       renewal.url.catch(() => {
         if (this.renewal === renewal) this.renewal = null;

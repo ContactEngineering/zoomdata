@@ -1,3 +1,4 @@
+import { valueRange } from './PyramidDescriptor.js';
 import { footprint, isPlain, MAX_TILT, orbit, project, unproject, type Camera } from './camera.js';
 import { Palettes } from './palettes.js';
 import type { TileAddress } from './PyramidGeometry.js';
@@ -155,11 +156,8 @@ export class ZoomEngine {
     this.autoResize = options.autoResize ?? true;
 
     // The colour range defaults to the range of the data
-    const { encoding, colorbarRange } = config.descriptor;
-    this._colorRange = [
-      options.minValue ?? colorbarRange?.Minimum ?? encoding.addOffset - encoding.scaleFactor / 2,
-      options.maxValue ?? colorbarRange?.Maximum ?? encoding.addOffset + encoding.scaleFactor / 2,
-    ];
+    const [min, max] = valueRange(config.descriptor);
+    this._colorRange = [options.minValue ?? min, options.maxValue ?? max];
 
     this.tiledImage = new TiledImage(config, options.cacheBytes, options.loader);
     this.tiledImage.initRenderer(
