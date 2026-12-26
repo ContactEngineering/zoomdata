@@ -38,6 +38,8 @@ v0.2.0 (not yet released)
 - BUG: The scale bar showed 0 or 1 nm for lengths below a nanometre
 - BUG: Zooming by pinching on a trackpad was very slow
 - BUG: Maps of a few pixels jumped to a smaller scale at the first zoom
+- PERF: Tiles that load at the same time no longer download the chunks they share several times,
+  which cuts the data fetched for a view of a zipped pyramid by about a third
 - BUILD: Depends on zarrita to read Zarr pyramids; runtime dependencies are not bundled into the
   library
 

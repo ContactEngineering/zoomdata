@@ -175,6 +175,35 @@ describe('ZarrSource', () => {
     expect(log.slice(1).every((r) => r.ifMatch === '"v1"')).toBe(true);
   });
 
+  it('fetches every chunk once when tiles load at the same time', async () => {
+    const bytes = file('noise-zarr');
+    const log = serve(bytes);
+    // Answers take a while, as those of a real server
+    const immediate = globalThis.fetch;
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      await new Promise((r) => setTimeout(r, 2));
+      return immediate(...args);
+    });
+    const source = new ZarrSource('/pyramid.ozx');
+    await source.descriptor();
+    const before = log.length;
+    // Six at a time, as the loader does; neighbouring tiles share chunks
+    const tiles: [number, number][] = [];
+    for (let row = 0; row < 5; row++) for (let col = 0; col < 7; col++) tiles.push([col, row]);
+    const worker = async () => {
+      for (let t = tiles.shift(); t; t = tiles.shift()) await source.readTile(8, ...t);
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    let fetched = 0;
+    for (const { range } of log.slice(before)) {
+      const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(range!)!;
+      fetched += Number(end) - Number(start) + 1;
+    }
+    const ranges = log.slice(before).map((r) => r.range);
+    expect(new Set(ranges).size).toBe(ranges.length);
+    expect(fetched).toBeLessThanOrEqual(bytes.length);
+  });
+
   it('reads tiles below the coarsest stored level as an error', async () => {
     serve(file('pattern-ov1'));
     const source = new ZarrSource('/pyramid.ozx');

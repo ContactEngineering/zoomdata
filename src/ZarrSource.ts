@@ -155,6 +155,37 @@ class ByteCache {
   }
 }
 
+/**
+ * Lets concurrent reads of the same bytes share one request. Tiles overlap
+ * their neighbours and load at the same time, so that without this the
+ * chunks at their borders are fetched several times: the byte cache only
+ * knows a chunk once its request has ended.
+ */
+const withSharedReads = zarr.defineStoreExtension((inner: zarr.AsyncReadable) => {
+  const getRange = inner.getRange?.bind(inner);
+  const reads = new Map<string, Promise<Uint8Array | undefined>>();
+  return {
+    ...(getRange && {
+      getRange(
+        path: zarr.AbsolutePath,
+        range: zarr.RangeQuery,
+        options?: Parameters<typeof getRange>[2],
+      ): Promise<Uint8Array | undefined> {
+        const key =
+          'suffixLength' in range
+            ? `${path}\0s:${range.suffixLength}`
+            : `${path}\0r:${range.offset}:${range.length}`;
+        let read = reads.get(key);
+        if (!read) {
+          read = getRange(path, range, options).finally(() => reads.delete(key));
+          reads.set(key, read);
+        }
+        return read;
+      },
+    }),
+  };
+});
+
 interface Prefix {
   /** The first bytes of the file, or the whole file */
   bytes: Uint8Array<ArrayBuffer>;
@@ -282,6 +313,8 @@ class RangeReader implements Reader {
     const url = await this.source.url();
     let response = await fetch(url, init);
     if (response.status === 403 && this.source.invalidate) {
+      // Free the connection of the rejected request
+      void response.body?.cancel().catch(() => undefined);
       response = await fetch(await this.renew(url), init);
     }
     if (response.status === 412) {
@@ -401,7 +434,7 @@ export class ZarrSource implements PyramidReader {
 
   private async load(): Promise<Pyramid> {
     const zip = new ZipFileStore(new RangeReader(this.source, this.prefixBytes));
-    const store = zarr.withByteCaching(zarr.withRangeCoalescing(zip), {
+    const store = zarr.withByteCaching(withSharedReads(zarr.withRangeCoalescing(zip)), {
       cache: new ByteCache(this.cacheBytes),
     });
     const root = await zarr.open.v3(store, { kind: 'group' });
