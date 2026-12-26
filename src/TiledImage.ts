@@ -34,6 +34,8 @@ export class TiledImage {
   private viewTiles: Set<string> = new Set();
   // Tiles the last rendered view is drawn from, without those of helpers
   private drawnTiles: Tile[] = [];
+  // The tile of the base level, which stands in for tiles that are missing
+  private baseTile: Tile | null = null;
   // Tiles wanted beyond the view, by owner
   private extraTiles = new Map<string, TileAddress[]>();
 
@@ -311,8 +313,11 @@ export class TiledImage {
     // The base level loads first, then visible tiles from the centre out
     const requests: TileRequest[] = [];
     const base = geometry.baseLevel;
+    this.baseTile = null;
     if (level > base) {
-      requests.push(this.request({ level: base, col: 0, row: 0 }, -1));
+      const request = this.request({ level: base, col: 0, row: 0 }, -1);
+      this.baseTile = request.tile;
+      requests.push(request);
     }
     const cx = (visible.x0 + visible.x1) / 2;
     const cy = (visible.y0 + visible.y1) / 2;
@@ -326,7 +331,7 @@ export class TiledImage {
         this.drawFallback(address, clip);
       }
     }
-    this.drawnTiles = requests.map((r) => r.tile);
+    this.drawnTiles = requests.map((r) => r.tile).filter((tile) => tile !== this.baseTile);
     // Tiles helpers need beyond the view load after the visible ones
     const wanted = new Set(requests.map((r) => r.key));
     let priority = Number.MAX_SAFE_INTEGER / 2;
@@ -374,10 +379,22 @@ export class TiledImage {
    * earlier views that have not ended yet.
    */
   isViewLoading(): boolean {
-    return this.drawnTiles.some((tile) => {
+    const loading = (tile: Tile) => {
       const state = tile.getState();
       return state === TileState.Pending || state === TileState.Loading;
-    });
+    };
+    if (this.drawnTiles.some(loading)) return true;
+    // The base level only shows where a tile could not be loaded
+    return (
+      this.baseTile !== null &&
+      loading(this.baseTile) &&
+      this.drawnTiles.some((tile) => !tile.isReady())
+    );
+  }
+
+  /** Whether the WebGL context is lost, so that nothing can be drawn */
+  isContextLost(): boolean {
+    return this.renderer?.contextLost ?? true;
   }
 
   /**
@@ -442,6 +459,7 @@ export class TiledImage {
     this.clearCache();
     // These hold the decoded values of the last view
     this.drawnTiles = [];
+    this.baseTile = null;
     this.renderer?.dispose(releaseContext);
     this.renderer = null;
   }

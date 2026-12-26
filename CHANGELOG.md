@@ -16,8 +16,8 @@ Style for this changelog (keep to it so entries stay uniform):
 Change log for zoomdata
 =======================
 
-v0.2.0 (not yet released)
--------------------------
+v0.2.0 (26Dec26)
+----------------
 
 - ENH: Reads pyramids stored in a single zipped OME-Zarr file with HTTP range requests, so a
   presigned URL covers the whole pyramid instead of one URL per tile
@@ -26,7 +26,8 @@ v0.2.0 (not yet released)
 - ENH: Pyramids can be read from storage that does not expose the size or the ETag of a file to
   other origins, as S3 buckets do by default
 - ENH: Failed tiles are reported to the application, which can load them again
-- ENH: Pictures of the current view, taken once all of its tiles are loaded
+- ENH: Pictures of the current view, taken once the tiles it shows are loaded; taking one fails if
+  the WebGL context is lost instead of giving an empty picture
 - ENH: Turning and tilting the map can be switched off
 - ENH: The map can no longer be dragged out of sight
 - ENH: A viewer can free its WebGL context at once, for pages that show many maps in turn

@@ -318,6 +318,11 @@ export class WebGLRenderer {
   /** Called after the context was restored; textures must be re-created */
   onContextRestored: (() => void) | null = null;
 
+  /** Whether the WebGL context is lost, so that nothing can be drawn */
+  get contextLost(): boolean {
+    return this.lost;
+  }
+
   private readonly handleLost = (event: Event) => {
     // Allow the context to be restored
     event.preventDefault();
