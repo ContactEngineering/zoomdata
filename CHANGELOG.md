@@ -16,8 +16,8 @@ Style for this changelog (keep to it so entries stay uniform):
 Change log for zoomdata
 =======================
 
-v0.3.0 (not yet released)
--------------------------
+v0.3.0 (27Dec26)
+----------------
 
 - ENH: When the canvas changes size, the map can keep its top left corner in place instead of
   its centre, for pages that make room next to the map
