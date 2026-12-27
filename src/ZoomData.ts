@@ -96,6 +96,7 @@ export class ZoomData {
         cacheBytes: this.options.cacheBytes,
         loader: this.options.loader,
         autoResize: this.options.autoResize,
+        resizeAnchor: this.options.resizeAnchor,
         relief: this.options.relief,
         verticalExaggeration: this.options.verticalExaggeration,
         antialias: this.options.antialias,

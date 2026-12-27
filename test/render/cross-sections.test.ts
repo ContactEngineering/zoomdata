@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { orbit } from '../../src/camera';
 import { CrossSections } from '../../src/CrossSections';
 import { createDriver, type Driver } from './driver';
@@ -89,6 +89,34 @@ describe('CrossSections', () => {
 
     // Clearing releases the request
     sections.clear();
+    expect(sections.horizontalProfile()).toBeNull();
+  });
+
+  it('tells a host that draws the profiles itself when they change', async () => {
+    driver = await createDriver(await loadReference('pattern-ov1'));
+    const onProfilesChange = vi.fn();
+    const sections = new CrossSections(driver.engine, { onProfilesChange });
+    cleanup.push(() => sections.dispose());
+    const view = { k: 4, tx: -20, ty: 0 };
+    await driver.render(view);
+    // Nothing to draw without a crosshair
+    expect(onProfilesChange).not.toHaveBeenCalled();
+
+    sections.place(10, 90);
+    expect(onProfilesChange).toHaveBeenCalled();
+    // The tiles along the row arrive later
+    onProfilesChange.mockClear();
+    await driver.render(view);
+    expect(onProfilesChange).toHaveBeenCalled();
+    expect(sections.horizontalProfile()!.values.every(Number.isFinite)).toBe(true);
+
+    onProfilesChange.mockClear();
+    driver.engine.setView({ k: 4, x: -40, y: 0 });
+    expect(onProfilesChange).toHaveBeenCalled();
+
+    onProfilesChange.mockClear();
+    sections.clear();
+    expect(onProfilesChange).toHaveBeenCalledTimes(1);
     expect(sections.horizontalProfile()).toBeNull();
   });
 

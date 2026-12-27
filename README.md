@@ -316,8 +316,52 @@ sections.place(imageX, imageY);
 const profile = sections.horizontalProfile(); // values in physical units
 ```
 
+A host can draw the profiles itself, e.g. as plots next to the map that
+line up with it. It leaves out the two profile canvases and reads the
+profiles whenever they may have changed:
+
+```typescript
+const sections = new CrossSections(engine, {
+  overlayCanvas,
+  onProfilesChange: () => requestAnimationFrame(drawMyPlots),
+});
+```
+
 The engine sizes the canvas' drawing buffer to its CSS size times the
-device pixel ratio and follows changes of either (`autoResize: true`).
+device pixel ratio and follows changes of either (`autoResize: true`). A
+view that fits the image is fitted to the new size. Any other view keeps
+the point at the centre of the canvas, or with `resizeAnchor: 'top-left'`
+the point at its top left corner, for a host that makes room beside the
+canvas and wants the map to stay where it is on the page.
+
+#### What a host can rely on
+
+Hosts that draw next to the map, such as a scale bar, plots of
+cross-sections or a readout, build on these rules. A change to one of them
+is a breaking change.
+
+1. **View transform.** In the plain view (no rotation, no tilt), a point of
+   the image shows at `screen = k * image + (x, y)`, in CSS pixels of the
+   canvas, with `{ k, x, y } = engine.view`. `engine.visibleImageRect()` is
+   then the image position of the edges of the canvas: `x0` and `y0` show
+   at its left and top edge, `x1` and `y1` at its right and bottom edge. It
+   is not cut off at the image.
+2. **Profiles.** Value `i` of a `Profile` stands for the image pixels
+   `positions[i]` to `positions[i] + stride` along the line, cut off at the
+   edge of the image. Values are in physical units, read at the level drawn
+   for the view (`level`), and `NaN` where the data is undefined or not
+   loaded. The profiles of `CrossSections` cover the part of the line
+   inside both the image and `visibleImageRect()`.
+3. **Events.** `view` fires after every change of the view and after every
+   change of the size of the canvas, also if the transform stays the same.
+   `tiles` fires after tiles finished loading, when values that were not
+   loaded may have become available. `onProfilesChange` of `CrossSections`
+   covers both, and the crosshair.
+
+The helpers that draw for the demo, `LineScanRenderer`, `Colorbar` and
+`Scalebar`, are conveniences without such a promise; a host with its own
+design draws these itself (`scaleBarLength()` gives the length for a scale
+bar).
 
 ### Color Palettes
 

@@ -80,6 +80,37 @@ describe('resizing the canvas', () => {
     expect(after.y).toBeCloseTo(centre.y, 9);
     expect(engine.view.k).toBe(2);
   });
+
+  it('keeps the top left corner instead if asked to, and still reports the view', async () => {
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'display: block; width: 200px; height: 160px';
+    document.body.appendChild(canvas);
+    const engine = await ZoomEngine.create(canvas, {
+      source: fixtureUrl('pattern-ov1'),
+      resizeAnchor: 'top-left',
+    });
+    cleanup.push(() => {
+      engine.dispose();
+      canvas.remove();
+    });
+    engine.setView({ k: 2, x: -30, y: -20 });
+    const onView = vi.fn();
+    engine.on('view', onView);
+    canvas.style.width = '260px';
+    canvas.style.height = '120px';
+    await expect.poll(() => engine.size).toEqual({ width: 260, height: 120 });
+    expect(engine.view).toMatchObject({ k: 2, x: -30, y: -20 });
+    // The visible part changed, though the transform did not
+    expect(onView).toHaveBeenCalledWith(engine.view);
+    expect(engine.visibleImageRect()).toMatchObject({ x0: 15, y0: 10, x1: 145, y1: 70 });
+
+    // A view that fits the image is fitted again
+    engine.setView(engine.fitView());
+    canvas.style.width = '300px';
+    canvas.style.height = '100px';
+    await expect.poll(() => engine.size).toEqual({ width: 300, height: 100 });
+    expect(engine.view).toEqual(engine.fitView());
+  });
 });
 
 describe('capture', () => {
