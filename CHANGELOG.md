@@ -16,8 +16,8 @@ Style for this changelog (keep to it so entries stay uniform):
 Change log for zoomdata
 =======================
 
-v0.4.0 (not yet released)
--------------------------
+v0.4.0 (27Dec26)
+----------------
 
 - ENH: Dragging can turn and tilt the map, with the right button or Shift moving it, for pages
   with a mode in which the map is looked at as a surface
