@@ -41,7 +41,7 @@ export interface Pick {
 export interface ZoomEngineEvents {
   /** After every render */
   render: () => void;
-  /** After the view changed */
+  /** After the view changed, or the canvas changed size or pixel ratio */
   view: (view: View) => void;
   /** After tiles finished loading */
   tiles: () => void;
@@ -89,9 +89,18 @@ export interface ZoomEngineOptions {
   /**
    * Size the canvas' drawing buffer to its CSS size times the device pixel
    * ratio, and follow changes of either (default: true). A view that fits
-   * the image is fitted to the new size; any other keeps its centre.
+   * the image is fitted to the new size; any other keeps the point given
+   * by `resizeAnchor`.
    */
   autoResize?: boolean;
+  /**
+   * The point of the canvas whose image position stays the same when the
+   * canvas changes size: its centre (default), or its top left corner, for
+   * a host that makes room beside the canvas, to the right or below, and
+   * wants the map to stay where it is on the page. A view that fits the
+   * image is fitted to the new size in either case.
+   */
+  resizeAnchor?: 'center' | 'top-left';
 }
 
 /**
@@ -105,6 +114,7 @@ export class ZoomEngine {
   readonly config: ZoomConfiguration;
   private readonly tiledImage: TiledImage;
   private readonly autoResize: boolean;
+  private readonly resizeAnchor: 'center' | 'top-left';
 
   private _view: Required<View> = { k: 1, x: 0, y: 0, rotation: 0, tilt: 0 };
   // Whether the view shows the whole image fitted into the canvas
@@ -154,6 +164,7 @@ export class ZoomEngine {
     this.canvas = canvas;
     this.config = config;
     this.autoResize = options.autoResize ?? true;
+    this.resizeAnchor = options.resizeAnchor ?? 'center';
 
     // The colour range defaults to the range of the data
     const [min, max] = valueRange(config.descriptor);
@@ -220,15 +231,23 @@ export class ZoomEngine {
   }
 
   private handleResize(): void {
-    const { cssWidth, cssHeight } = this;
+    const { cssWidth, cssHeight, pixelRatio } = this;
     this.measure();
     const dx = (this.cssWidth - cssWidth) / 2;
     const dy = (this.cssHeight - cssHeight) / 2;
     if (dx === 0 && dy === 0) {
-      this.scheduleRender();
+      if (this.pixelRatio !== pixelRatio) {
+        // The transform stays, but the level drawn for it may be another
+        this.setView(this._view);
+      } else {
+        this.scheduleRender();
+      }
     } else if (this.fitted) {
       // Also a canvas that was created hidden and gets its size when shown
       this.setView(this.fitView());
+    } else if (this.resizeAnchor === 'top-left') {
+      // The transform stays; listeners still hear of the new visible part
+      this.setView(this._view);
     } else {
       this.setView({ ...this._view, x: this._view.x + dx, y: this._view.y + dy });
     }

@@ -69,6 +69,8 @@ export interface ZoomDataOptions {
   controller?: boolean;
   /** Follow the canvas' CSS size and the device pixel ratio (default: true) */
   autoResize?: boolean;
+  /** Point that stays in place when the canvas changes size (default: 'center') */
+  resizeAnchor?: 'center' | 'top-left';
   /** Relief shading; `true` uses the defaults (default: off) */
   relief?: ReliefOptions | boolean;
   /** Vertical exaggeration of the surface in the tilted view (default: 1) */

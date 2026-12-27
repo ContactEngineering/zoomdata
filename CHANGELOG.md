@@ -16,6 +16,17 @@ Style for this changelog (keep to it so entries stay uniform):
 Change log for zoomdata
 =======================
 
+v0.3.0 (27Dec26)
+----------------
+
+- ENH: When the canvas changes size, the map can keep its top left corner in place instead of
+  its centre, for pages that make room next to the map
+- ENH: Cross-sections report when their profiles change, for pages that plot them themselves
+- BUG: Pages are told when only the pixel ratio of the screen changed, as the map may then be
+  drawn from another level
+- DOC: The rules that pages drawing next to the map can rely on are written down: the view
+  transform, what the values of a profile stand for, and when events fire
+
 v0.2.0 (26Dec26)
 ----------------
 

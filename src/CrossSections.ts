@@ -59,6 +59,13 @@ export interface CrossSectionsOptions {
   fitValueAxis?: boolean;
   /** Called when the crosshair is placed, moved or cleared */
   onChange?: (position: { x: number; y: number } | null) => void;
+  /**
+   * Called when the profiles may have changed: the crosshair was placed,
+   * moved or cleared, the view changed, or tiles finished loading. For hosts
+   * that draw the profiles themselves, from horizontalProfile() and
+   * verticalProfile(). It can be called several times per frame.
+   */
+  onProfilesChange?: () => void;
 }
 
 let nextId = 0;
@@ -124,6 +131,7 @@ export class CrossSections {
     this.engine.requestTiles(this.owner, []);
     this.horizontal?.drawEmpty();
     this.vertical?.drawEmpty();
+    this.options.onProfilesChange?.();
     this.engine.scheduleRender();
   }
 
@@ -169,6 +177,7 @@ export class CrossSections {
 
   private drawProfiles(): void {
     if (!this.position) return;
+    this.options.onProfilesChange?.();
     const config = this.engine.config;
     const r = this.engine.visibleImageRect();
 
