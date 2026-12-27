@@ -392,7 +392,10 @@ is a breaking change.
    much along y. A pyramid that states the unit of its values only in its
    tiles has an assumed height until the first tile is loaded, so
    `verticalExaggerationFor()` and a fit at an orientation are to be asked
-   for again after the first `tiles` event. `fitView()` with an
+   for again after the first `tiles` event. Both take the height of the
+   surface from the range of values the pyramid states; without one they
+   take the limits of its encoding, which the data need not keep to.
+   `fitView()` with an
    orientation shows the whole surface, and a view fitted so is fitted
    again when the canvas changes size.
 

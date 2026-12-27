@@ -145,6 +145,33 @@ describe('resizing the canvas', () => {
     (engine as unknown as { handleResize(): void }).handleResize();
     expect(onView).not.toHaveBeenCalled();
   });
+
+  it('still refits a fitted surface after its exaggeration and the pixel ratio changed', async () => {
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'display: block; width: 200px; height: 160px';
+    document.body.appendChild(canvas);
+    const engine = await ZoomEngine.create(canvas, { source: fixtureUrl('pattern-ov1') });
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'devicePixelRatio');
+    cleanup.push(() => {
+      engine.dispose();
+      canvas.remove();
+      if (original) Object.defineProperty(globalThis, 'devicePixelRatio', original);
+      else delete (globalThis as { devicePixelRatio?: number }).devicePixelRatio;
+    });
+    const orientation = { rotation: 30, tilt: 55 };
+    engine.setView(engine.fitView(orientation));
+    // The view is no longer the fit of the higher surface, but was fitted
+    engine.setVerticalExaggeration(2 * engine.verticalExaggerationFor(1));
+    expect(engine.view).not.toEqual(engine.fitView(orientation));
+
+    const ratio = (globalThis.devicePixelRatio ?? 1) * 2;
+    Object.defineProperty(globalThis, 'devicePixelRatio', { value: ratio, configurable: true });
+    (engine as unknown as { handleResize(): void }).handleResize();
+
+    canvas.style.width = '300px';
+    await expect.poll(() => engine.size).toEqual({ width: 300, height: 160 });
+    expect(engine.view).toEqual(engine.fitView(orientation));
+  });
 });
 
 describe('the surface, turned and tilted', () => {

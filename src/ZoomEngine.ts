@@ -237,8 +237,11 @@ export class ZoomEngine {
     const dy = (this.cssHeight - cssHeight) / 2;
     if (dx === 0 && dy === 0) {
       if (this.pixelRatio !== pixelRatio) {
-        // The transform stays, but the level drawn for it may be another
-        this.setView(this._view);
+        // The transform stays, but the level drawn for it may be another.
+        // Whether the view counts as fitted stays as well: a fitted surface
+        // whose exaggeration changed since is still refitted on resize.
+        this.scheduleRender();
+        this.notifyView();
       } else {
         this.scheduleRender();
       }
@@ -314,6 +317,10 @@ export class ZoomEngine {
       rotation === fit.rotation &&
       tilt === fit.tilt;
     this.scheduleRender();
+    this.notifyView();
+  }
+
+  private notifyView(): void {
     this.onViewChange?.(this.view);
     for (const listener of this.listeners.view) listener(this.view);
   }
@@ -341,6 +348,11 @@ export class ZoomEngine {
    * down, or turned and tilted to the given angles (degrees), in which case
    * the whole surface fits, with its highest and lowest points. The tilt is
    * limited to [0, 75].
+   *
+   * The highest and lowest points are those of the range of values the
+   * pyramid states. For a pyramid without one they are the limits of its
+   * encoding, which values stored as unnormalized floats can exceed: such
+   * a surface may reach beyond the fit.
    */
   fitView(orientation: { rotation?: number; tilt?: number } = {}): Required<View> {
     const { Width: w, Height: h } = this.config.imageSize;
@@ -597,7 +609,9 @@ export class ZoomEngine {
    *
    * A pyramid that states the unit of its values only in its tiles, not in
    * its descriptor, has an assumed height until the first tile is loaded:
-   * ask again after the first `tiles` event.
+   * ask again after the first `tiles` event. A pyramid that states no
+   * range of values has the height its encoding spans, which need not be
+   * that of its data: see fitView().
    */
   verticalExaggerationFor(fraction: number): number {
     const { Width: w, Height: h } = this.config.imageSize;

@@ -128,12 +128,16 @@ export class DefaultController {
   }
 
   private clampScale(k: number): number {
+    const view = this.engine.view;
     // The whole map as it is turned: a long map turned by a quarter fits
     // at a much smaller scale than seen from above
-    const fit = this.engine.fitView(this.engine.view).k;
+    const fit = this.engine.fitView(view).k;
+    // Turning the map moves the limits past the scale it has: that scale
+    // stays allowed, so that zooming out never zooms in, and the reverse
+    const min = Math.min(fit * this.options.minFitFraction, view.k);
     // A map of a few pixels fits at more than the largest scale
-    const max = Math.max(this.options.maxScale, fit);
-    return Math.min(max, Math.max(fit * this.options.minFitFraction, k));
+    const max = Math.max(this.options.maxScale, fit, view.k);
+    return Math.min(max, Math.max(min, k));
   }
 
   /** Set a view, shifted so that the centre of the canvas shows the map */
@@ -200,8 +204,12 @@ export class DefaultController {
     // The right button, or Shift with the left, does the other of the two:
     // it turns and tilts the map where dragging moves it, and moves it
     // where dragging turns it
-    const other = event.pointerType === 'mouse' && (event.button === 2 || event.shiftKey);
-    this.orbiting = this.options.orbit && (this.drag === 'orbit' ? !other : other);
+    // Where dragging turns the map, a pen or a finger has them too: it
+    // has no other way to move the map with one pointer
+    const other = event.button === 2 || event.shiftKey;
+    this.orbiting =
+      this.options.orbit &&
+      (this.drag === 'orbit' ? !other : other && event.pointerType === 'mouse');
     // A new pointer starts a new two-finger gesture
     this.twist = 0;
     this.turning = false;

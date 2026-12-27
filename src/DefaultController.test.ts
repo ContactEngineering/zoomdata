@@ -200,6 +200,29 @@ describe('DefaultController', () => {
     expect(engine.view.k).toBeCloseTo(0.3 * 0.25, 9);
   });
 
+  it('never reverses a zoom when turning the map has moved the limits', () => {
+    // Turned by a quarter the image fits at 0.1, seen from above at 0.4
+    const plain = engine.fitView();
+    engine.fitView = ((orientation?: { rotation?: number }) =>
+      orientation?.rotation === 90
+        ? { k: 0.1, x: 0, y: 0, rotation: 90, tilt: 0 }
+        : plain) as typeof engine.fitView;
+    // Zoomed out as far as it goes while turned, then turned back: the
+    // scale is now below the smallest one for the view from above
+    engine.setView({ k: 0.025, x: 200, y: 150, rotation: 0, tilt: 0 });
+    controller.zoomAbout(0.5, 200, 150);
+    expect(engine.view.k).toBeCloseTo(0.025, 9);
+    controller.zoomAbout(2, 200, 150);
+    expect(engine.view.k).toBeCloseTo(0.05, 9);
+
+    // And above the largest: zooming in stays, zooming out works
+    engine.setView({ k: 100, x: 200, y: 150, rotation: 0, tilt: 0 });
+    controller.zoomAbout(2, 200, 150);
+    expect(engine.view.k).toBeCloseTo(100, 9);
+    controller.zoomAbout(0.5, 200, 150);
+    expect(engine.view.k).toBeCloseTo(50, 9);
+  });
+
   describe('where dragging turns the map', () => {
     beforeEach(() => {
       controller.dispose();
@@ -229,6 +252,16 @@ describe('DefaultController', () => {
         pointer('pointerdown', 1, 100, 100, 'mouse', init);
         pointer('pointermove', 1, 110, 95, 'mouse', init);
         pointer('pointerup', 1, 110, 95, 'mouse', init);
+        expect(engine.view).toEqual({ ...view, x: view.x + 10, y: view.y - 5 });
+      }
+    });
+
+    it('a pen moves it with its barrel button or Shift', () => {
+      for (const init of [{ button: 2 }, { shiftKey: true }]) {
+        const view = engine.view;
+        pointer('pointerdown', 1, 100, 100, 'pen', init);
+        pointer('pointermove', 1, 110, 95, 'pen', init);
+        pointer('pointerup', 1, 110, 95, 'pen', init);
         expect(engine.view).toEqual({ ...view, x: view.x + 10, y: view.y - 5 });
       }
     });
