@@ -348,12 +348,18 @@ is a breaking change.
    is not cut off at the image.
 2. **Profiles.** Value `i` of a `Profile` stands for the image pixels
    `positions[i]` to `positions[i] + stride` along the line, cut off at the
-   edge of the image. Values are in physical units, read at the level drawn
-   for the view (`level`), and `NaN` where the data is undefined or not
-   loaded. The profiles of `CrossSections` cover the part of the line
-   inside both the image and `visibleImageRect()`.
+   edge of the image. `level` and `stride` describe this grid, which is
+   that of the level drawn for the view, not where a value came from:
+   where that level is not loaded yet, the value is read from a coarser
+   level that is, and replaced when the tiles arrive. Values are in
+   physical units, and `NaN` where the data is undefined or no level is
+   loaded. The profiles of `CrossSections` are cut along the line only: the
+   one along x covers the columns in view (`x0` to `x1` of
+   `visibleImageRect()`, within the image), the one along y the rows in
+   view, also if the crosshair itself is out of view.
 3. **Events.** `view` fires after every change of the view and after every
-   change of the size of the canvas, also if the transform stays the same.
+   change of the size of the canvas or the pixel ratio of the screen, also
+   if the transform stays the same.
    `tiles` fires after tiles finished loading, when values that were not
    loaded may have become available. `onProfilesChange` of `CrossSections`
    covers both, and the crosshair.

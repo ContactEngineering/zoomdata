@@ -41,7 +41,7 @@ export interface Pick {
 export interface ZoomEngineEvents {
   /** After every render */
   render: () => void;
-  /** After the view changed, or the canvas changed size */
+  /** After the view changed, or the canvas changed size or pixel ratio */
   view: (view: View) => void;
   /** After tiles finished loading */
   tiles: () => void;
@@ -231,12 +231,17 @@ export class ZoomEngine {
   }
 
   private handleResize(): void {
-    const { cssWidth, cssHeight } = this;
+    const { cssWidth, cssHeight, pixelRatio } = this;
     this.measure();
     const dx = (this.cssWidth - cssWidth) / 2;
     const dy = (this.cssHeight - cssHeight) / 2;
     if (dx === 0 && dy === 0) {
-      this.scheduleRender();
+      if (this.pixelRatio !== pixelRatio) {
+        // The transform stays, but the level drawn for it may be another
+        this.setView(this._view);
+      } else {
+        this.scheduleRender();
+      }
     } else if (this.fitted) {
       // Also a canvas that was created hidden and gets its size when shown
       this.setView(this.fitView());

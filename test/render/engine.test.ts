@@ -111,6 +111,40 @@ describe('resizing the canvas', () => {
     await expect.poll(() => engine.size).toEqual({ width: 300, height: 100 });
     expect(engine.view).toEqual(engine.fitView());
   });
+
+  it('reports the view if only the pixel ratio of the screen changed', async () => {
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'display: block; width: 200px; height: 160px';
+    document.body.appendChild(canvas);
+    const engine = await ZoomEngine.create(canvas, { source: fixtureUrl('pattern-ov1') });
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'devicePixelRatio');
+    cleanup.push(() => {
+      engine.dispose();
+      canvas.remove();
+      if (original) Object.defineProperty(globalThis, 'devicePixelRatio', original);
+      else delete (globalThis as { devicePixelRatio?: number }).devicePixelRatio;
+    });
+    engine.setView({ k: 0.5, x: 10, y: 10 });
+    const level = engine.level;
+    const onView = vi.fn();
+    engine.on('view', onView);
+
+    // As when the window moves to a screen with another density
+    const ratio = (globalThis.devicePixelRatio ?? 1) * 2;
+    Object.defineProperty(globalThis, 'devicePixelRatio', { value: ratio, configurable: true });
+    (engine as unknown as { handleResize(): void }).handleResize();
+
+    // Same size, same transform, but more device pixels: a finer level, with a higher number
+    expect(engine.size).toEqual({ width: 200, height: 160 });
+    expect(engine.view).toMatchObject({ k: 0.5, x: 10, y: 10 });
+    expect(engine.level).toBeGreaterThan(level);
+    expect(onView).toHaveBeenCalledWith(engine.view);
+
+    // Nothing changed: nothing to report
+    onView.mockClear();
+    (engine as unknown as { handleResize(): void }).handleResize();
+    expect(onView).not.toHaveBeenCalled();
+  });
 });
 
 describe('capture', () => {

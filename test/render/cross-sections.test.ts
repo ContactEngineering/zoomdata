@@ -104,11 +104,17 @@ describe('CrossSections', () => {
 
     sections.place(10, 90);
     expect(onProfilesChange).toHaveBeenCalled();
-    // The tiles along the row arrive later
+    // The tiles along the row arrive later, while the view stays as it is
+    const onView = vi.fn();
+    cleanup.push(driver.engine.on('view', onView));
     onProfilesChange.mockClear();
-    await driver.render(view);
-    expect(onProfilesChange).toHaveBeenCalled();
+    // Drawing starts the requests; the view is not set again
+    driver.engine.render();
+    expect(driver.engine.isLoading()).toBe(true);
+    await expect.poll(() => onProfilesChange.mock.calls.length).toBeGreaterThan(0);
+    await expect.poll(() => driver!.engine.isLoading()).toBe(false);
     expect(sections.horizontalProfile()!.values.every(Number.isFinite)).toBe(true);
+    expect(onView).not.toHaveBeenCalled();
 
     onProfilesChange.mockClear();
     driver.engine.setView({ k: 4, x: -40, y: 0 });
