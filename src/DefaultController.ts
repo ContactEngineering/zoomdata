@@ -23,6 +23,14 @@ export interface DefaultControllerOptions {
    */
   orbit?: boolean;
   /**
+   * What dragging with one pointer does: 'pan' moves the map, and the right
+   * button or Shift turns and tilts it; 'orbit' is the other way round, for
+   * hosts with a mode in which the map is looked at as a surface. Also
+   * decides what one finger does. Needs `orbit`. Can be changed with
+   * setDrag() (default: 'pan')
+   */
+  drag?: 'pan' | 'orbit';
+  /**
    * Keep the centre of the canvas on the map, so that the map cannot be
    * dragged out of sight (default: true)
    */
@@ -53,8 +61,11 @@ export interface DefaultControllerOptions {
 export class DefaultController {
   private readonly engine: ZoomEngine;
   private readonly element: HTMLElement;
-  private readonly options: Required<Omit<DefaultControllerOptions, 'element' | 'onDoubleClick'>>;
+  private readonly options: Required<
+    Omit<DefaultControllerOptions, 'element' | 'onDoubleClick' | 'drag'>
+  >;
   private readonly onDoubleClick: DefaultControllerOptions['onDoubleClick'];
+  private drag: 'pan' | 'orbit';
 
   // Active pointers in element coordinates (CSS pixels)
   private pointers = new Map<number, { x: number; y: number }>();
@@ -71,6 +82,7 @@ export class DefaultController {
     this.engine = engine;
     this.element = options.element ?? engine.canvas;
     this.onDoubleClick = options.onDoubleClick;
+    this.drag = options.drag ?? 'pan';
     this.options = {
       wheelZoomFactor: options.wheelZoomFactor ?? 2 ** 0.25,
       keyZoomFactor: options.keyZoomFactor ?? 2 ** 0.5,
@@ -116,10 +128,16 @@ export class DefaultController {
   }
 
   private clampScale(k: number): number {
-    const fit = this.engine.fitView().k;
+    const view = this.engine.view;
+    // The whole map as it is turned: a long map turned by a quarter fits
+    // at a much smaller scale than seen from above
+    const fit = this.engine.fitView(view).k;
+    // Turning the map moves the limits past the scale it has: that scale
+    // stays allowed, so that zooming out never zooms in, and the reverse
+    const min = Math.min(fit * this.options.minFitFraction, view.k);
     // A map of a few pixels fits at more than the largest scale
-    const max = Math.max(this.options.maxScale, fit);
-    return Math.min(max, Math.max(fit * this.options.minFitFraction, k));
+    const max = Math.max(this.options.maxScale, fit, view.k);
+    return Math.min(max, Math.max(min, k));
   }
 
   /** Set a view, shifted so that the centre of the canvas shows the map */
@@ -162,6 +180,11 @@ export class DefaultController {
     this.engine.setView(this.engine.orbitView(view.rotation + rotation, view.tilt + tilt));
   }
 
+  /** What dragging with one pointer does, see the option `drag` */
+  setDrag(drag: 'pan' | 'orbit'): void {
+    this.drag = drag;
+  }
+
   /** Fit the image into the canvas, looking straight down */
   fit(): void {
     this.engine.setView(this.engine.fitView());
@@ -178,9 +201,15 @@ export class DefaultController {
     }
     this.element.setPointerCapture?.(event.pointerId);
     this.pointers.set(event.pointerId, this.position(event));
-    // The right button, or Shift with the left, turns and tilts the map
+    // The right button, or Shift with the left, does the other of the two:
+    // it turns and tilts the map where dragging moves it, and moves it
+    // where dragging turns it
+    // Where dragging turns the map, a pen or a finger has them too: it
+    // has no other way to move the map with one pointer
+    const other = event.button === 2 || event.shiftKey;
     this.orbiting =
-      this.options.orbit && event.pointerType === 'mouse' && (event.button === 2 || event.shiftKey);
+      this.options.orbit &&
+      (this.drag === 'orbit' ? !other : other && event.pointerType === 'mouse');
     // A new pointer starts a new two-finger gesture
     this.twist = 0;
     this.turning = false;

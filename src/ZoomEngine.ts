@@ -237,14 +237,17 @@ export class ZoomEngine {
     const dy = (this.cssHeight - cssHeight) / 2;
     if (dx === 0 && dy === 0) {
       if (this.pixelRatio !== pixelRatio) {
-        // The transform stays, but the level drawn for it may be another
-        this.setView(this._view);
+        // The transform stays, but the level drawn for it may be another.
+        // Whether the view counts as fitted stays as well: a fitted surface
+        // whose exaggeration changed since is still refitted on resize.
+        this.scheduleRender();
+        this.notifyView();
       } else {
         this.scheduleRender();
       }
     } else if (this.fitted) {
       // Also a canvas that was created hidden and gets its size when shown
-      this.setView(this.fitView());
+      this.setView(this.fitView(this._view));
     } else if (this.resizeAnchor === 'top-left') {
       // The transform stays; listeners still hear of the new visible part
       this.setView(this._view);
@@ -305,10 +308,19 @@ export class ZoomEngine {
       throw new Error(`Invalid view ${JSON.stringify(view)}`);
     }
     this._view = { k: view.k, x: view.x, y: view.y, rotation, tilt };
-    const fit = this.fitView();
+    const fit = this.fitView({ rotation, tilt });
+    // The angles as given: a full turn is drawn as a surface, the fit is not
     this.fitted =
-      view.k === fit.k && view.x === fit.x && view.y === fit.y && rotation === 0 && tilt === 0;
+      view.k === fit.k &&
+      view.x === fit.x &&
+      view.y === fit.y &&
+      rotation === fit.rotation &&
+      tilt === fit.tilt;
     this.scheduleRender();
+    this.notifyView();
+  }
+
+  private notifyView(): void {
     this.onViewChange?.(this.view);
     for (const listener of this.listeners.view) listener(this.view);
   }
@@ -332,17 +344,55 @@ export class ZoomEngine {
   }
 
   /**
-   * View that shows the whole image centred in the canvas
+   * View that shows the whole image centred in the canvas: looking straight
+   * down, or turned and tilted to the given angles (degrees), in which case
+   * the whole surface fits, with its highest and lowest points. The tilt is
+   * limited to [0, 75].
+   *
+   * The highest and lowest points are those of the range of values the
+   * pyramid states. For a pyramid without one they are the limits of its
+   * encoding, which values stored as unnormalized floats can exceed: such
+   * a surface may reach beyond the fit.
    */
-  fitView(): Required<View> {
+  fitView(orientation: { rotation?: number; tilt?: number } = {}): Required<View> {
     const { Width: w, Height: h } = this.config.imageSize;
-    const k = Math.min(this.cssWidth / w, this.cssHeight / h);
+    const rotation = (((orientation.rotation ?? 0) % 360) + 360) % 360;
+    const tilt = Math.min(MAX_TILT, Math.max(0, orientation.tilt ?? 0));
+    if (isPlain({ rotation, tilt })) {
+      const k = Math.min(this.cssWidth / w, this.cssHeight / h);
+      return {
+        k,
+        x: (this.cssWidth - k * w) / 2,
+        y: (this.cssHeight - k * h) / 2,
+        rotation: 0,
+        tilt: 0,
+      };
+    }
+    // The box around the surface, as it shows at scale 1
+    const { zMin, zMax } = this.tiledImage.surfaceHeight();
+    const camera = { k: 1, tx: 0, ty: 0, rotation, tilt };
+    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (const z of [zMin, zMax]) {
+      for (const [u, v] of [
+        [0, 0],
+        [w, 0],
+        [0, h],
+        [w, h],
+      ]) {
+        const p = project(camera, u, v, z);
+        box.x0 = Math.min(box.x0, p.x);
+        box.y0 = Math.min(box.y0, p.y);
+        box.x1 = Math.max(box.x1, p.x);
+        box.y1 = Math.max(box.y1, p.y);
+      }
+    }
+    const k = Math.min(this.cssWidth / (box.x1 - box.x0), this.cssHeight / (box.y1 - box.y0));
     return {
       k,
-      x: (this.cssWidth - k * w) / 2,
-      y: (this.cssHeight - k * h) / 2,
-      rotation: 0,
-      tilt: 0,
+      x: (this.cssWidth - k * (box.x0 + box.x1)) / 2,
+      y: (this.cssHeight - k * (box.y0 + box.y1)) / 2,
+      rotation,
+      tilt,
     };
   }
 
@@ -549,6 +599,27 @@ export class ZoomEngine {
   /** Vertical exaggeration of the surface in the tilted view */
   get verticalExaggeration(): number {
     return this._verticalExaggeration;
+  }
+
+  /**
+   * Vertical exaggeration at which the surface is as high, from its lowest
+   * to its highest value, as the given fraction of the longer side of the
+   * map. A starting point for hosts: at an exaggeration of 1 most measured
+   * surfaces are flat to the eye. 1 for a map without a range of values.
+   *
+   * A pyramid that states the unit of its values only in its tiles, not in
+   * its descriptor, has an assumed height until the first tile is loaded:
+   * ask again after the first `tiles` event. A pyramid that states no
+   * range of values has the height its encoding spans, which need not be
+   * that of its data: see fitView().
+   */
+  verticalExaggerationFor(fraction: number): number {
+    const { Width: w, Height: h } = this.config.imageSize;
+    // The height of the surface in image pixels, at an exaggeration of 1
+    const { zMin, zMax } = this.tiledImage.surfaceHeight(1);
+    const height = zMax - zMin;
+    if (!(height > 0) || !(fraction > 0)) return 1;
+    return (fraction * Math.max(w, h)) / height;
   }
 
   /**

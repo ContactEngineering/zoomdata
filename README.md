@@ -286,6 +286,19 @@ const { x, y, sample } = engine.pick(canvasX, canvasY); // point of the surface 
 engine.setView(engine.fitView()); // back to the plain view
 ```
 
+A host with a mode in which the map is looked at as a surface starts it
+like this:
+
+```typescript
+// Most measured surfaces are flat to the eye at their true proportions:
+// make this one a tenth as high as its longer side
+engine.setVerticalExaggeration(engine.verticalExaggerationFor(0.1));
+// The whole surface in the canvas, at this orientation
+engine.setView(engine.fitView({ rotation: 30, tilt: 55 }));
+// Dragging now turns and tilts the map; the right button or Shift moves it
+controller.setDrag('orbit');
+```
+
 The tilt is at most 75°, measured from looking straight down. At a vertical
 exaggeration of 1, heights and lateral distances have the same scale if the
 pyramid states the unit of its heights and its pixel size. With the default
@@ -363,6 +376,28 @@ is a breaking change.
    `tiles` fires after tiles finished loading, when values that were not
    loaded may have become available. `onProfilesChange` of `CrossSections`
    covers both, and the crosshair.
+
+4. **The surface view.** With a rotation or a tilt, `engine.isTilted` is
+   true and rule 1 does not hold. `engine.pick(x, y)` is then the point of
+   the surface at a canvas position, and `engine.imageToScreen(x, y, value)`
+   the canvas position of a point of the surface. `visibleImageRect()` is
+   the box around everything that can show, so the profiles of
+   `CrossSections` can reach beyond what is seen: a host plots them against
+   their own `positions` and does not line them up with the map. The view is
+   orthographic: `k` remains the scale along the horizontal of the screen,
+   in CSS pixels per image pixel, whatever the rotation and tilt. A scale
+   bar drawn there stays right if the pixels of the image are square; if
+   `PixelsPerMeter.Width` and `.Height` differ, its length depends on the
+   rotation, which decides how much of the horizontal runs along x and how
+   much along y. A pyramid that states the unit of its values only in its
+   tiles has an assumed height until the first tile is loaded, so
+   `verticalExaggerationFor()` and a fit at an orientation are to be asked
+   for again after the first `tiles` event. Both take the height of the
+   surface from the range of values the pyramid states; without one they
+   take the limits of its encoding, which the data need not keep to.
+   `fitView()` with an
+   orientation shows the whole surface, and a view fitted so is fitted
+   again when the canvas changes size.
 
 The helpers that draw for the demo, `LineScanRenderer`, `Colorbar` and
 `Scalebar`, are conveniences without such a promise; a host with its own

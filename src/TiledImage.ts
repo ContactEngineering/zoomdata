@@ -153,10 +153,15 @@ export class TiledImage {
    * image pixels: z = (h - reference) * scale for a value h. The reference
    * is the middle of the range of the values; zMin and zMax bound z.
    */
-  surfaceHeight(): { scale: number; reference: number; zMin: number; zMax: number } {
+  surfaceHeight(exaggeration = this.verticalExaggeration): {
+    scale: number;
+    reference: number;
+    zMin: number;
+    zMax: number;
+  } {
     const [min, max] = valueRange(this.config.descriptor);
     const reference = (min + max) / 2;
-    const scale = this.pixelsPerUnit().x * this.verticalExaggeration;
+    const scale = this.pixelsPerUnit().x * exaggeration;
     return { scale, reference, zMin: (min - reference) * scale, zMax: (max - reference) * scale };
   }
 
