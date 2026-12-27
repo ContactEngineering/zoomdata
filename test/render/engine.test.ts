@@ -211,6 +211,15 @@ describe('the surface, turned and tilted', () => {
     canvas.style.width = '300px';
     await expect.poll(() => engine.size).toEqual({ width: 300, height: 160 });
     expect(engine.view).toEqual(engine.fitView({ rotation: 30, tilt: 55 }));
+
+    // A full turn with the scale and place of the plain fit is not that
+    // fit: it is drawn as a surface, and keeps its angle
+    const full = { ...engine.fitView(), rotation: 360 };
+    engine.setView(full);
+    canvas.style.width = '260px';
+    await expect.poll(() => engine.size).toEqual({ width: 260, height: 160 });
+    expect(engine.view.rotation).toBe(360);
+    expect(engine.isTilted).toBe(true);
   });
 
   it('suggests a vertical exaggeration from the range of values', async () => {
@@ -223,6 +232,8 @@ describe('the surface, turned and tilted', () => {
     engine.setVerticalExaggeration(7);
     expect(engine.verticalExaggerationFor(0.1)).toBeCloseTo(exaggeration, 9);
     expect(engine.verticalExaggerationFor(0.2)).toBeCloseTo(2 * exaggeration, 9);
+    engine.setVerticalExaggeration(0);
+    expect(engine.verticalExaggerationFor(0.1)).toBeCloseTo(exaggeration, 9);
     // At that exaggeration the surface is a tenth of the longer side high:
     // seen from the side, its lowest and highest value are that far apart
     engine.setVerticalExaggeration(exaggeration);

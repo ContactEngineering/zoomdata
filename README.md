@@ -384,8 +384,15 @@ is a breaking change.
    the box around everything that can show, so the profiles of
    `CrossSections` can reach beyond what is seen: a host plots them against
    their own `positions` and does not line them up with the map. The view is
-   orthographic: `k` remains the scale of the map along the horizontal of
-   the screen, so a scale bar drawn there stays right. `fitView()` with an
+   orthographic: `k` remains the scale along the horizontal of the screen,
+   in CSS pixels per image pixel, whatever the rotation and tilt. A scale
+   bar drawn there stays right if the pixels of the image are square; if
+   `PixelsPerMeter.Width` and `.Height` differ, its length depends on the
+   rotation, which decides how much of the horizontal runs along x and how
+   much along y. A pyramid that states the unit of its values only in its
+   tiles has an assumed height until the first tile is loaded, so
+   `verticalExaggerationFor()` and a fit at an orientation are to be asked
+   for again after the first `tiles` event. `fitView()` with an
    orientation shows the whole surface, and a view fitted so is fitted
    again when the canvas changes size.
 

@@ -306,7 +306,13 @@ export class ZoomEngine {
     }
     this._view = { k: view.k, x: view.x, y: view.y, rotation, tilt };
     const fit = this.fitView({ rotation, tilt });
-    this.fitted = view.k === fit.k && view.x === fit.x && view.y === fit.y;
+    // The angles as given: a full turn is drawn as a surface, the fit is not
+    this.fitted =
+      view.k === fit.k &&
+      view.x === fit.x &&
+      view.y === fit.y &&
+      rotation === fit.rotation &&
+      tilt === fit.tilt;
     this.scheduleRender();
     this.onViewChange?.(this.view);
     for (const listener of this.listeners.view) listener(this.view);
@@ -588,13 +594,16 @@ export class ZoomEngine {
    * to its highest value, as the given fraction of the longer side of the
    * map. A starting point for hosts: at an exaggeration of 1 most measured
    * surfaces are flat to the eye. 1 for a map without a range of values.
+   *
+   * A pyramid that states the unit of its values only in its tiles, not in
+   * its descriptor, has an assumed height until the first tile is loaded:
+   * ask again after the first `tiles` event.
    */
   verticalExaggerationFor(fraction: number): number {
     const { Width: w, Height: h } = this.config.imageSize;
-    const exaggeration = this._verticalExaggeration;
-    const { zMin, zMax } = this.tiledImage.surfaceHeight();
     // The height of the surface in image pixels, at an exaggeration of 1
-    const height = exaggeration > 0 ? (zMax - zMin) / exaggeration : 0;
+    const { zMin, zMax } = this.tiledImage.surfaceHeight(1);
+    const height = zMax - zMin;
     if (!(height > 0) || !(fraction > 0)) return 1;
     return (fraction * Math.max(w, h)) / height;
   }

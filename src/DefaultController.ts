@@ -128,7 +128,9 @@ export class DefaultController {
   }
 
   private clampScale(k: number): number {
-    const fit = this.engine.fitView().k;
+    // The whole map as it is turned: a long map turned by a quarter fits
+    // at a much smaller scale than seen from above
+    const fit = this.engine.fitView(this.engine.view).k;
     // A map of a few pixels fits at more than the largest scale
     const max = Math.max(this.options.maxScale, fit);
     return Math.min(max, Math.max(fit * this.options.minFitFraction, k));

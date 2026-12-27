@@ -185,6 +185,21 @@ describe('DefaultController', () => {
     expect(engine.view).toEqual({ ...view, x: view.x + 10 });
   });
 
+  it('lets the map be zoomed out to its fit as it is turned', () => {
+    // Turned by a quarter, the 1000 x 500 image fits the 400 x 300 canvas at 0.3
+    const plain = engine.fitView();
+    engine.fitView = ((orientation?: { rotation?: number }) =>
+      orientation?.rotation === 90
+        ? { k: 0.3, x: 0, y: 0, rotation: 90, tilt: 0 }
+        : plain) as typeof engine.fitView;
+    engine.setView({ k: 0.3, x: 200, y: 0, rotation: 90, tilt: 0 });
+    // Zooming out goes below the fit, not up to a share of the plain fit
+    controller.zoomAbout(0.5, 200, 150);
+    expect(engine.view.k).toBeCloseTo(0.15, 9);
+    controller.zoomAbout(0.01, 200, 150);
+    expect(engine.view.k).toBeCloseTo(0.3 * 0.25, 9);
+  });
+
   describe('where dragging turns the map', () => {
     beforeEach(() => {
       controller.dispose();
