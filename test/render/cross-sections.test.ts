@@ -126,6 +126,105 @@ describe('CrossSections', () => {
     expect(sections.horizontalProfile()).toBeNull();
   });
 
+  it('draws the profiles onto the canvases it is given, and empties them', async () => {
+    driver = await createDriver(await loadReference('pattern-ov1'));
+    const horizontal = canvas(300, 100);
+    const vertical = canvas(100, 300);
+    const labels = vi.spyOn(CanvasRenderingContext2D.prototype, 'fillText');
+    cleanup.push(() => labels.mockRestore());
+    const onChange = vi.fn();
+    const sections = new CrossSections(driver.engine, {
+      horizontalCanvas: horizontal,
+      verticalCanvas: vertical,
+      fitValueAxis: true,
+      onChange,
+    });
+    cleanup.push(() => sections.dispose());
+    // Without a crosshair both show the hint
+    const empty = { h: horizontal.toDataURL(), v: vertical.toDataURL() };
+    expect(sections.horizontalProfile()).toBeNull();
+    expect(sections.verticalProfile()).toBeNull();
+
+    const view = { k: 2, tx: -50, ty: -20 };
+    await driver.render(view);
+    // Outside the image the crosshair is put on its edge
+    sections.place(-5, 1e6);
+    const { width, height } = driver.engine.config.geometry;
+    expect(sections.crosshair).toEqual({ x: 0, y: height - 1 });
+    expect(onChange).toHaveBeenLastCalledWith({ x: 0, y: height - 1 });
+    sections.place(75.5, 50.5);
+    await driver.render(view);
+    expect(sections.verticalProfile()!.values.every(Number.isFinite)).toBe(true);
+    const drawn = { h: horizontal.toDataURL(), v: vertical.toDataURL() };
+    expect(drawn.h).not.toBe(empty.h);
+    expect(drawn.v).not.toBe(empty.v);
+    // Positions are in µm where the pixel size is known
+    const texts = () => labels.mock.calls.map((call) => call[0]);
+    expect(texts()).toContain('x-position (µm)');
+    expect(texts()).toContain('y-position (µm)');
+
+    // Drawing again, e.g. after the canvases changed size, gives the same
+    horizontal.width = 300;
+    expect(horizontal.toDataURL()).not.toBe(drawn.h);
+    sections.redraw();
+    expect(horizontal.toDataURL()).toBe(drawn.h);
+
+    // With the image out of view there is nothing along the lines
+    driver.engine.setView({ k: 2, x: 4 * width, y: 4 * height });
+    expect(sections.horizontalProfile()!.values).toHaveLength(0);
+    expect(horizontal.toDataURL()).toBe(empty.h);
+    expect(vertical.toDataURL()).toBe(empty.v);
+
+    await driver.render(view);
+    expect(horizontal.toDataURL()).not.toBe(empty.h);
+    sections.clear();
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(horizontal.toDataURL()).toBe(empty.h);
+    horizontal.width = 300;
+    sections.redraw();
+    expect(horizontal.toDataURL()).toBe(empty.h);
+  });
+
+  it('fits the value axis also to a flat profile and to one without values', async () => {
+    const ref = await loadReference('flat-v2');
+    driver = await createDriver(ref);
+    const horizontal = canvas(300, 100);
+    const labels = vi.spyOn(CanvasRenderingContext2D.prototype, 'fillText');
+    cleanup.push(() => labels.mockRestore());
+    const sections = new CrossSections(driver.engine, {
+      horizontalCanvas: horizontal,
+      fitValueAxis: true,
+    });
+    cleanup.push(() => sections.dispose());
+    // The labels of the value axis: numbers written one above the other
+    const numbers = () => {
+      const calls = labels.mock.calls.filter((call) => Number.isFinite(Number(call[0])));
+      return calls
+        .filter((call) => calls.filter((other) => other[1] === call[1]).length > 1)
+        .map((call) => Number(call[0]));
+    };
+
+    // Nothing is loaded yet: an axis from 0 to 1
+    sections.place(10, 10);
+    expect(sections.horizontalProfile()!.values.some(Number.isFinite)).toBe(false);
+    expect(numbers().length).toBeGreaterThan(1);
+    expect(Math.min(...numbers())).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...numbers())).toBeLessThanOrEqual(1);
+
+    // All values are the same: an axis of height one around them
+    await driver.render({ k: 1, tx: 0, ty: 0 });
+    const values = sections.horizontalProfile()!.values;
+    const value = values[0];
+    expect(Number.isFinite(value)).toBe(true);
+    expect(values.every((v) => v === value)).toBe(true);
+    // One drawing, to read its labels
+    labels.mockClear();
+    sections.redraw();
+    expect(numbers().length).toBeGreaterThan(1);
+    expect(Math.min(...numbers())).toBeGreaterThanOrEqual(value - 0.5);
+    expect(Math.max(...numbers())).toBeLessThanOrEqual(value + 0.5);
+  });
+
   it('drapes the crosshair lines over the surface in the tilted view', async () => {
     const ref = await loadReference('pattern-ov1');
     driver = await createDriver(ref, { verticalExaggeration: 20 });
