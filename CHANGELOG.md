@@ -16,6 +16,17 @@ Style for this changelog (keep to it so entries stay uniform):
 Change log for zoomdata
 =======================
 
+v0.4.0 (not yet released)
+-------------------------
+
+- ENH: Dragging can turn and tilt the map, with the right button or Shift moving it, for pages
+  with a mode in which the map is looked at as a surface
+- ENH: The whole surface can be fitted into the canvas at any orientation, and stays fitted when
+  the canvas changes size
+- ENH: A vertical exaggeration at which the surface has a given height can be asked for, as a
+  starting point for the surface view
+- DOC: What pages can rely on in the surface view is written down
+
 v0.3.0 (27Dec26)
 ----------------
 

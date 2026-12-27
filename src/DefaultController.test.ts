@@ -185,6 +185,73 @@ describe('DefaultController', () => {
     expect(engine.view).toEqual({ ...view, x: view.x + 10 });
   });
 
+  describe('where dragging turns the map', () => {
+    beforeEach(() => {
+      controller.dispose();
+      controller = new DefaultController(engine as unknown as ZoomEngine, { drag: 'orbit' });
+    });
+
+    it('a plain drag turns and tilts it, also with a finger', () => {
+      const centre = imageAt(200, 150);
+      pointer('pointerdown', 1, 100, 100, 'mouse');
+      pointer('pointermove', 1, 150, 0, 'mouse');
+      pointer('pointerup', 1, 150, 0, 'mouse');
+      expect(engine.view.rotation).toBeCloseTo(20, 9);
+      expect(engine.view.tilt).toBeCloseTo(40, 9);
+      const after = imageAt(200, 150);
+      expect(after.x).toBeCloseTo(centre.x, 9);
+      expect(after.y).toBeCloseTo(centre.y, 9);
+
+      pointer('pointerdown', 2, 100, 100, 'touch');
+      pointer('pointermove', 2, 110, 100, 'touch');
+      pointer('pointerup', 2, 110, 100, 'touch');
+      expect(engine.view.rotation).toBeCloseTo(24, 9);
+    });
+
+    it('the right button and Shift move it', () => {
+      for (const init of [{ button: 2 }, { shiftKey: true }]) {
+        const view = engine.view;
+        pointer('pointerdown', 1, 100, 100, 'mouse', init);
+        pointer('pointermove', 1, 110, 95, 'mouse', init);
+        pointer('pointerup', 1, 110, 95, 'mouse', init);
+        expect(engine.view).toEqual({ ...view, x: view.x + 10, y: view.y - 5 });
+      }
+    });
+
+    it('two fingers still pinch', () => {
+      pointer('pointerdown', 1, 100, 150);
+      pointer('pointerdown', 2, 300, 150);
+      pointer('pointermove', 2, 400, 150);
+      expect(engine.view.k).toBeCloseTo(0.6, 9);
+      expect(engine.view.tilt).toBe(0);
+    });
+
+    it('can be switched while in use', () => {
+      controller.setDrag('pan');
+      const view = engine.view;
+      pointer('pointerdown', 1, 100, 100, 'mouse');
+      pointer('pointermove', 1, 110, 100, 'mouse');
+      pointer('pointerup', 1, 110, 100, 'mouse');
+      expect(engine.view).toEqual({ ...view, x: view.x + 10 });
+      controller.setDrag('orbit');
+      pointer('pointerdown', 2, 100, 100, 'mouse');
+      pointer('pointermove', 2, 110, 100, 'mouse');
+      expect(engine.view.rotation).toBeCloseTo(4, 9);
+    });
+
+    it('does nothing of the kind if turning is switched off', () => {
+      controller.dispose();
+      controller = new DefaultController(engine as unknown as ZoomEngine, {
+        drag: 'orbit',
+        orbit: false,
+      });
+      const view = engine.view;
+      pointer('pointerdown', 1, 100, 100, 'mouse');
+      pointer('pointermove', 1, 110, 100, 'mouse');
+      expect(engine.view).toEqual({ ...view, x: view.x + 10 });
+    });
+  });
+
   it('keeps the orientation while panning and zooming, and resets it when fitting', () => {
     controller.orbitBy(30, 45);
     controller.panBy(10, 5);

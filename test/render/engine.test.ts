@@ -147,6 +147,95 @@ describe('resizing the canvas', () => {
   });
 });
 
+describe('the surface, turned and tilted', () => {
+  it('fits into the canvas at any orientation, with its heights', async () => {
+    const d = await driver();
+    const engine = d.engine;
+    const { width, height } = engine.config.geometry;
+    engine.setVerticalExaggeration(engine.verticalExaggerationFor(0.25));
+    for (const [rotation, tilt] of [
+      [0, 0],
+      [30, 55],
+      [200, 75],
+      [90, 0],
+    ]) {
+      engine.setView(engine.fitView({ rotation, tilt }));
+      expect(engine.view).toMatchObject({ rotation, tilt });
+      // The corners of the box around the surface are in the canvas, and
+      // it touches two opposite edges
+      const size = engine.size;
+      const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      const range = engine.config.descriptor.colorbarRange!;
+      const [low, high] = [range.Minimum, range.Maximum];
+      for (const value of [low, high]) {
+        for (const [u, v] of [
+          [0, 0],
+          [width, 0],
+          [0, height],
+          [width, height],
+        ]) {
+          const p = engine.imageToScreen(u, v, value);
+          box.x0 = Math.min(box.x0, p.x);
+          box.y0 = Math.min(box.y0, p.y);
+          box.x1 = Math.max(box.x1, p.x);
+          box.y1 = Math.max(box.y1, p.y);
+        }
+      }
+      expect(box.x0).toBeGreaterThanOrEqual(-1e-6);
+      expect(box.y0).toBeGreaterThanOrEqual(-1e-6);
+      expect(box.x1).toBeLessThanOrEqual(size.width + 1e-6);
+      expect(box.y1).toBeLessThanOrEqual(size.height + 1e-6);
+      const touches =
+        (Math.abs(box.x0) < 1e-6 && Math.abs(box.x1 - size.width) < 1e-6) ||
+        (Math.abs(box.y0) < 1e-6 && Math.abs(box.y1 - size.height) < 1e-6);
+      expect(touches).toBe(true);
+      // Centred
+      expect(box.x0 + box.x1).toBeCloseTo(size.width, 6);
+      expect(box.y0 + box.y1).toBeCloseTo(size.height, 6);
+    }
+    // Angles are brought into their ranges
+    expect(engine.fitView({ rotation: -90, tilt: 120 })).toMatchObject({ rotation: 270, tilt: 75 });
+    expect(engine.fitView({})).toEqual(engine.fitView());
+  });
+
+  it('stays fitted, at its orientation, when the canvas changes size', async () => {
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'display: block; width: 200px; height: 160px';
+    document.body.appendChild(canvas);
+    const engine = await ZoomEngine.create(canvas, { source: fixtureUrl('pattern-ov1') });
+    cleanup.push(() => {
+      engine.dispose();
+      canvas.remove();
+    });
+    engine.setView(engine.fitView({ rotation: 30, tilt: 55 }));
+    canvas.style.width = '300px';
+    await expect.poll(() => engine.size).toEqual({ width: 300, height: 160 });
+    expect(engine.view).toEqual(engine.fitView({ rotation: 30, tilt: 55 }));
+  });
+
+  it('suggests a vertical exaggeration from the range of values', async () => {
+    const d = await driver();
+    const engine = d.engine;
+    const { width, height } = engine.config.geometry;
+    const exaggeration = engine.verticalExaggerationFor(0.1);
+    expect(exaggeration).toBeGreaterThan(0);
+    // The same whatever the exaggeration is now
+    engine.setVerticalExaggeration(7);
+    expect(engine.verticalExaggerationFor(0.1)).toBeCloseTo(exaggeration, 9);
+    expect(engine.verticalExaggerationFor(0.2)).toBeCloseTo(2 * exaggeration, 9);
+    // At that exaggeration the surface is a tenth of the longer side high:
+    // seen from the side, its lowest and highest value are that far apart
+    engine.setVerticalExaggeration(exaggeration);
+    engine.setView({ k: 1, x: 0, y: 0, rotation: 0, tilt: 75 });
+    const range = engine.config.descriptor.colorbarRange!;
+    const low = engine.imageToScreen(0, 0, range.Minimum);
+    const high = engine.imageToScreen(0, 0, range.Maximum);
+    const sin = Math.sin((75 * Math.PI) / 180);
+    expect((low.y - high.y) / sin).toBeCloseTo(0.1 * Math.max(width, height), 6);
+    expect(engine.verticalExaggerationFor(0)).toBe(1);
+  });
+});
+
 describe('capture', () => {
   it('waits for the tiles in view and copies what is drawn', async () => {
     const ref = await loadReference('pattern-ov1');
