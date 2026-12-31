@@ -152,7 +152,12 @@ export class TileLoader {
     const signal = job.controller!.signal;
     request.tile.setState(TileState.Loading);
     try {
-      request.tile.setDecoded(await this.readWithRetry(request, signal));
+      const decoded = await this.readWithRetry(request, signal);
+      // A reader need not notice an abort, least of all one after its last
+      // step. The tile counts as cancelled all the same: loading may have
+      // been reported as over, and no tile arrives after that
+      signal.throwIfAborted();
+      request.tile.setDecoded(decoded);
       this.finish(job, null);
     } catch (err) {
       if (isAbort(err) || signal.aborted) {

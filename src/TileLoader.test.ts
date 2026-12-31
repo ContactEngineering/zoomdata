@@ -335,6 +335,31 @@ describe('TileLoader', () => {
     expect(changes).toEqual([true, false, true, false]);
   });
 
+  it('drops a tile that arrives after it was cancelled, as loading is over', async () => {
+    // A reader that takes no notice of the abort
+    let arrive!: () => void;
+    const reader = {
+      descriptor: () => Promise.reject(new Error('unused')),
+      readTile: async () => {
+        await new Promise<void>((resolve) => (arrive = resolve));
+        return decodeTile(TILE);
+      },
+    };
+    const loader = new TileLoader(reader);
+    const events: (string | boolean)[] = [];
+    loader.onSettled = (request) => events.push(request.key);
+    loader.onLoadingChange = (loading) => events.push(loading);
+    const a = req(8, 0, 0);
+    loader.update([a]);
+    await flush();
+    loader.update([]);
+    arrive();
+    await flush();
+    expect(events).toEqual([true, false]);
+    expect(a.tile.getState()).toBe(TileState.Pending);
+    expect(loader.idle).toBe(true);
+  });
+
   it('reports nothing once disposed', async () => {
     const loader = new TileLoader(source());
     const changes: boolean[] = [];
