@@ -272,4 +272,78 @@ describe('TileLoader', () => {
     expect(reads).toHaveLength(3);
     expect(loader.idle).toBe(true);
   });
+
+  it('tells when loading starts and when it ends, after the last tile', async () => {
+    const loader = new TileLoader(source(), { concurrency: 1 });
+    const events: (string | boolean)[] = [];
+    loader.onSettled = (request) => events.push(request.key);
+    loader.onLoadingChange = (loading) => events.push(loading);
+    expect(loader.loading).toBe(false);
+
+    loader.update([req(8, 0, 0, 0), req(8, 1, 0, 1)]);
+    expect(loader.loading).toBe(true);
+    // More tiles are no news
+    loader.update([req(8, 0, 0, 0), req(8, 1, 0, 1), req(8, 2, 0, 2)]);
+    for (let i = 0; i < 3; i++) {
+      await flush();
+      calls[i].respond();
+    }
+    await flush();
+    expect(events).toEqual([true, '8/0_0', '8/1_0', '8/2_0', false]);
+    expect(loader.loading).toBe(false);
+  });
+
+  it('is done loading when its tiles failed', async () => {
+    const loader = new TileLoader(source(), { retries: 0 });
+    const changes: boolean[] = [];
+    loader.onLoadingChange = (loading) => changes.push(loading);
+    loader.update([req(8, 0, 0)]);
+    await flush();
+    calls[0].respond(404);
+    await flush();
+    expect(changes).toEqual([true, false]);
+  });
+
+  it('is done loading when its tiles are no longer wanted', async () => {
+    // A reader that, as ZarrSource, does not cut requests short
+    const reads: (() => void)[] = [];
+    const reader = {
+      descriptor: () => Promise.reject(new Error('unused')),
+      readTile: async (_l: number, _c: number, _r: number, signal?: AbortSignal) => {
+        await new Promise<void>((resolve) => reads.push(resolve));
+        signal?.throwIfAborted();
+        return decodeTile(TILE);
+      },
+    };
+    const loader = new TileLoader(reader, { concurrency: 1 });
+    const changes: boolean[] = [];
+    loader.onLoadingChange = (loading) => changes.push(loading);
+    const a = req(8, 0, 0);
+    loader.update([a, req(8, 1, 0, 1)]);
+    // One in flight and one queued leave the view: nothing will arrive
+    loader.update([]);
+    expect(changes).toEqual([true, false]);
+    expect(loader.idle).toBe(false);
+    // A tile that comes back before its aborted request ended will arrive
+    loader.update([a]);
+    expect(changes).toEqual([true, false, true]);
+    reads[0]();
+    await flush();
+    expect(loader.loading).toBe(true);
+    reads[1]();
+    await flush();
+    expect(changes).toEqual([true, false, true, false]);
+  });
+
+  it('reports nothing once disposed', async () => {
+    const loader = new TileLoader(source());
+    const changes: boolean[] = [];
+    loader.onLoadingChange = (loading) => changes.push(loading);
+    loader.update([req(8, 0, 0)]);
+    await flush();
+    loader.dispose();
+    await flush();
+    expect(changes).toEqual([true]);
+    expect(loader.loading).toBe(false);
+  });
 });

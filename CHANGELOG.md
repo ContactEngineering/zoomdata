@@ -16,6 +16,13 @@ Style for this changelog (keep to it so entries stay uniform):
 Change log for zoomdata
 =======================
 
+v0.5.0 (not yet released)
+-------------------------
+
+- ENH: The engine tells when it starts and stops loading tiles, so that a page can show that the
+  map is about to change
+- BUG: The engine no longer counts as loading while requests end whose tiles left the view
+
 v0.4.0 (27Dec26)
 ----------------
 

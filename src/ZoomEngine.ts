@@ -46,6 +46,14 @@ export interface ZoomEngineEvents {
   /** After tiles finished loading */
   tiles: () => void;
   /**
+   * After the engine started (true) or stopped (false) loading tiles, those
+   * of the view and those helpers asked for; see isLoading(). While it
+   * loads, what the map shows is about to get sharper or more complete: a
+   * host can say so. It stops after the last `tiles` event, also where tiles
+   * could not be loaded or are no longer wanted.
+   */
+  loading: (loading: boolean) => void;
+  /**
    * After a tile could not be loaded, retries included. The map shows
    * coarser data there; see retryFailed().
    */
@@ -141,6 +149,7 @@ export class ZoomEngine {
     render: new Set(),
     view: new Set(),
     tiles: new Set(),
+    loading: new Set(),
     error: new Set(),
   };
   // Resolve when a tile has loaded or the view is complete, see capture()
@@ -190,6 +199,9 @@ export class ZoomEngine {
     };
     this.tiledImage.onTileError = (error) => {
       for (const listener of this.listeners.error) listener(error);
+    };
+    this.tiledImage.onLoadingChange = (loading) => {
+      for (const listener of this.listeners.loading) listener(loading);
     };
 
     this.measure();
@@ -641,7 +653,10 @@ export class ZoomEngine {
     this.scheduleRender();
   }
 
-  /** Whether tiles are queued or loading */
+  /**
+   * Whether tiles are queued or loading, for the view or for helpers such
+   * as cross-sections. The `loading` event tells when this changes.
+   */
   isLoading(): boolean {
     return this.tiledImage.isLoading();
   }

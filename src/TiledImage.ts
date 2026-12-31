@@ -43,6 +43,8 @@ export class TiledImage {
   onTilesLoaded: RenderCallback | null = null;
   /** Callback invoked when a tile could not be loaded, after all retries */
   onTileError: ((error: Error) => void) | null = null;
+  /** Callback invoked when isLoading() changes */
+  onLoadingChange: ((loading: boolean) => void) | null = null;
 
   /**
    * Create a new TiledImage
@@ -73,6 +75,7 @@ export class TiledImage {
       this.onTilesLoaded?.();
       if (error) this.onTileError?.(error);
     };
+    this.loader.onLoadingChange = (loading) => this.onLoadingChange?.(loading);
   }
 
   /**
@@ -372,10 +375,12 @@ export class TiledImage {
   }
 
   /**
-   * Whether tiles are queued or loading
+   * Whether tiles are on their way, for the view or for helpers: queued, or
+   * requested. Requests that were cancelled because their tiles left the
+   * view do not count.
    */
   isLoading(): boolean {
-    return !this.loader.idle;
+    return this.loader.loading;
   }
 
   /**

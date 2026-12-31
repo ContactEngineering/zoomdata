@@ -54,6 +54,10 @@ export class TileLoader {
 
   /** Called when a tile finished loading (error is null) or failed */
   onSettled: ((request: TileRequest, error: Error | null) => void) | null = null;
+  /** Called when `loading` changes */
+  onLoadingChange: ((loading: boolean) => void) | null = null;
+  // What onLoadingChange last heard
+  private reported = false;
 
   /**
    * @param source - Reader of the pyramid, or a TileSource of NetCDF tiles
@@ -79,6 +83,26 @@ export class TileLoader {
   /** Whether nothing is queued or in flight */
   get idle(): boolean {
     return this.queue.length === 0 && this.active.size === 0;
+  }
+
+  /**
+   * Whether tiles are on their way: queued, or requested and still wanted.
+   * Unlike `idle`, this ignores requests that were aborted and have not
+   * ended yet, as nothing comes of them.
+   */
+  get loading(): boolean {
+    if (this.queue.length > 0) return true;
+    for (const job of this.active.values()) {
+      if (!job.controller?.signal.aborted || job.again) return true;
+    }
+    return false;
+  }
+
+  private reportLoading(): void {
+    const loading = this.loading;
+    if (loading === this.reported) return;
+    this.reported = loading;
+    this.onLoadingChange?.(loading);
   }
 
   /**
@@ -111,6 +135,7 @@ export class TileLoader {
     }
     this.queue.sort((a, b) => a.request.priority - b.request.priority);
     this.pump();
+    this.reportLoading();
   }
 
   private pump(): void {
@@ -150,6 +175,8 @@ export class TileLoader {
       this.queue.sort((a, b) => a.request.priority - b.request.priority);
     }
     this.pump();
+    // After onSettled: whoever hears that loading ended has the last tile
+    this.reportLoading();
   }
 
   private async readWithRetry(request: TileRequest, signal: AbortSignal): Promise<DecodedTile> {
@@ -185,5 +212,7 @@ export class TileLoader {
       job.controller?.abort();
       job.again = undefined;
     }
+    // Nothing is loading any more, and nobody needs to hear of it
+    this.reported = false;
   }
 }

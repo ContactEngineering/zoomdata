@@ -345,6 +345,61 @@ describe('capture', () => {
   });
 });
 
+describe('loading', () => {
+  it('is reported when it starts and when it ends, after the last tiles', async () => {
+    const { engine, blockTiles } = await driver();
+    const events: (string | boolean)[] = [];
+    engine.on('tiles', () => events.push('tiles'));
+    engine.on('loading', (loading) => events.push(loading));
+    const changes = () => events.filter((event) => event !== 'tiles');
+
+    // The base level arrives, the tiles of the view do not
+    const release = blockTiles(/dzdata_files\/8\//);
+    engine.setView({ k: 1, x: 5, y: 3 });
+    await frame();
+    expect(changes()).toEqual([true]);
+    expect(engine.isLoading()).toBe(true);
+    release();
+    await expect.poll(() => events.at(-1)).toBe(false);
+    expect(events.at(-2)).toBe('tiles');
+    expect(changes()).toEqual([true, false]);
+    expect(engine.isLoading()).toBe(false);
+  });
+
+  it('ends when the view moves to where all tiles are loaded', async () => {
+    const { engine, blockTiles } = await driver();
+    engine.setView({ k: 4, x: -400, y: -240 });
+    await engine.capture();
+    await expect.poll(() => engine.isLoading()).toBe(false);
+    const changes: boolean[] = [];
+    engine.on('loading', (loading) => changes.push(loading));
+
+    const release = blockTiles(/dzdata_files\/8\/0_0/);
+    engine.setView({ k: 4, x: 0, y: 0 });
+    await frame();
+    engine.setView({ k: 4, x: -400, y: -240 });
+    await frame();
+    expect(changes).toEqual([true, false]);
+    release();
+  });
+
+  it('includes the tiles helpers asked for', async () => {
+    const { engine, blockTiles } = await driver();
+    engine.setView({ k: 4, x: -400, y: -240 });
+    await engine.capture();
+    await expect.poll(() => engine.isLoading()).toBe(false);
+    const changes: boolean[] = [];
+    engine.on('loading', (loading) => changes.push(loading));
+
+    const release = blockTiles(/dzdata_files\/8\/0_0/);
+    engine.requestTiles('test', [{ level: 8, col: 0, row: 0 }]);
+    await frame();
+    expect(changes).toEqual([true]);
+    release();
+    await expect.poll(() => changes).toEqual([true, false]);
+  });
+});
+
 describe('tiles that cannot be loaded', () => {
   it('are reported, drawn from coarser data, and loaded again on request', async () => {
     const ref = await loadReference('pattern-ov1');

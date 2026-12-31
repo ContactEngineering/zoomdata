@@ -248,6 +248,17 @@ engine.on('error', (error) => showMessage(error));
 engine.retryFailed();
 ```
 
+While tiles are on their way, the map is about to get sharper or more
+complete. The engine tells when that starts and ends, for a host that wants
+to say so:
+
+```typescript
+engine.on('loading', (loading) => (indicator.hidden = !loading));
+```
+
+Tiles load in a fraction of a second on a fast connection: an indicator that
+waits a moment before it shows does not flicker.
+
 A picture of the view, e.g. to save it, and the length for a scale bar to
 draw on it:
 

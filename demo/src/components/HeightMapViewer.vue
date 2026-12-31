@@ -207,6 +207,8 @@ onMounted(async () => {
     probe();
     scheduleRangeUpdate();
   });
+  // Also when loading ends without a tile, as its requests were cancelled
+  engine.on('loading', emitView);
 
   scanObserver = new ResizeObserver(fitScanCanvases);
   scanObserver.observe(horizontalScan.value!);
